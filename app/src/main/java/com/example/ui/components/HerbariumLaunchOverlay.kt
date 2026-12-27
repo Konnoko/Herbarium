@@ -39,17 +39,17 @@ import com.example.ui.theme.SeedbedThemeDefaults
 import kotlinx.coroutines.delay
 
 /**
- * Full-screen launch animation shown every time Herbarium opens (even if data is already loaded):
+ * Full-screen launch animation shown on first launch before setup is completed:
  * - No rounded-square tile behind the icon: standalone Moss & Sand two-tone leaf only.
  * - Starts semi-translucent (24% alpha) and progressively fills upward to 100% solid.
  * - Displays the "Herbarium" title underneath using the app's own typography.
  */
 @Composable
 fun HerbariumLaunchOverlay(
-    replayKey: Int,
     onRevealBehind: () -> Unit,
     onAnimationFinished: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    replayKey: Int = 0
 ) {
     val ext = SeedbedThemeDefaults.colors
     val fillProgress = remember { Animatable(0f) }

@@ -97,7 +97,6 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
 
     private val viewModel: SeedbedViewModel by viewModels()
-    private var launchReplayTick by mutableIntStateOf(1)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,8 +123,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             SeedbedLauncherRoot(
                 viewModel = viewModel,
-                activity = this,
-                launchReplayTick = launchReplayTick
+                activity = this
             )
         }
     }
@@ -150,9 +148,6 @@ class MainActivity : ComponentActivity() {
         // Standard launcher behavior when Home button is pressed: return to user's default Home Screen
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
             viewModel.triggerReturnToDefaultHome()
-        } else if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
-            // Replay the loading icon animation whenever Herbarium is explicitly opened via its launcher icon
-            launchReplayTick++
         }
     }
 }
@@ -169,8 +164,7 @@ private data class PendingSystemWidget(
 @Composable
 private fun SeedbedLauncherRoot(
     viewModel: SeedbedViewModel,
-    activity: Activity,
-    launchReplayTick: Int
+    activity: Activity
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -224,13 +218,20 @@ private fun SeedbedLauncherRoot(
             accentOverride = accentPalette,
             language = uiState.settings.appLanguage
         ) {
-            var showLaunchOverlay by remember { mutableStateOf(true) }
-            var revealBlurTarget by remember { mutableStateOf(true) }
+            var showLaunchOverlay by remember { mutableStateOf(false) }
+            var revealBlurTarget by remember { mutableStateOf(false) }
             var wasOnboardingActive by remember { mutableStateOf(false) }
+            var checkedFirstLaunchOverlay by remember { mutableStateOf(false) }
 
-            LaunchedEffect(launchReplayTick) {
-                showLaunchOverlay = true
-                revealBlurTarget = true
+            LaunchedEffect(uiState.settingsLoaded) {
+                if (uiState.settingsLoaded && !checkedFirstLaunchOverlay) {
+                    checkedFirstLaunchOverlay = true
+                    if (!uiState.settings.onboardingCompleted && !uiState.settings.hasShownLaunchOverlay) {
+                        showLaunchOverlay = true
+                        revealBlurTarget = true
+                        viewModel.updateSettings { it.copy(hasShownLaunchOverlay = true) }
+                    }
+                }
             }
 
             // Also apply a smooth blur-to-clear reveal right after finishing the initial setup guide
@@ -1070,7 +1071,6 @@ private fun SeedbedLauncherRoot(
 
             if (showLaunchOverlay) {
                 HerbariumLaunchOverlay(
-                    replayKey = launchReplayTick,
                     onRevealBehind = { revealBlurTarget = false },
                     onAnimationFinished = { showLaunchOverlay = false },
                     modifier = Modifier.zIndex(200f)

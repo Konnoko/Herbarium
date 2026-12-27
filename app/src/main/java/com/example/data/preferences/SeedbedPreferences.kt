@@ -165,6 +165,7 @@ data class SeedbedSettings(
     // Onboarding / seeded flag
     val isSeeded: Boolean = false,
     val onboardingCompleted: Boolean = false,
+    val hasShownLaunchOverlay: Boolean = false,
     val hideClockMaskIntro: Boolean = false,
     val herbariumIconSetId: String = "SET_01"
 ) {
@@ -372,6 +373,7 @@ class SeedbedPreferences(private val context: Context) {
         val PINNED_BT_ADDRESS = stringPreferencesKey("pinned_bt_address")
         val IS_SEEDED = booleanPreferencesKey("is_seeded")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val HAS_SHOWN_LAUNCH_OVERLAY = booleanPreferencesKey("has_shown_launch_overlay")
         val HIDE_CLOCK_MASK_INTRO = booleanPreferencesKey("hide_clock_mask_intro")
         val HERBARIUM_ICON_SET_ID = stringPreferencesKey("herbarium_icon_set_id")
     }
@@ -484,6 +486,7 @@ class SeedbedPreferences(private val context: Context) {
             pinnedBluetoothAddress = p[Keys.PINNED_BT_ADDRESS]?.takeIf { it.isNotBlank() },
             isSeeded = p[Keys.IS_SEEDED] ?: false,
             onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
+            hasShownLaunchOverlay = p[Keys.HAS_SHOWN_LAUNCH_OVERLAY] ?: false,
             hideClockMaskIntro = p[Keys.HIDE_CLOCK_MASK_INTRO] ?: false,
             herbariumIconSetId = p[Keys.HERBARIUM_ICON_SET_ID]?.takeIf { it.isNotBlank() } ?: "SET_01"
         )
@@ -591,6 +594,7 @@ class SeedbedPreferences(private val context: Context) {
             p[Keys.PINNED_BT_ADDRESS] = next.pinnedBluetoothAddress ?: ""
             p[Keys.IS_SEEDED] = next.isSeeded
             p[Keys.ONBOARDING_COMPLETED] = next.onboardingCompleted
+            p[Keys.HAS_SHOWN_LAUNCH_OVERLAY] = next.hasShownLaunchOverlay
             p[Keys.HIDE_CLOCK_MASK_INTRO] = next.hideClockMaskIntro
             p[Keys.HERBARIUM_ICON_SET_ID] = next.herbariumIconSetId
         }
