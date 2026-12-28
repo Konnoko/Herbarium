@@ -1,4 +1,4 @@
-name: Build Release
+name: Build & Publish Release
 
 on:
   workflow_dispatch:
@@ -12,6 +12,16 @@ on:
           - apk
           - aab
           - both
+      release_tag:
+        description: 'Release tag (optional, e.g. v1.0.1 — auto-generated if empty)'
+        required: false
+        default: ''
+        type: string
+      release_name:
+        description: 'Release title (optional)'
+        required: false
+        default: ''
+        type: string
   push:
     branches:
       - main
@@ -19,13 +29,16 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-release:
-    name: Build Android Release
+    name: Build & Publish Android Release
     runs-on: ubuntu-latest
 
     steps:
@@ -53,6 +66,7 @@ jobs:
           else
             mkdir -p "$SDK_ROOT/licenses"
             printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_ROOT/licenses/android-sdk-license"
+            printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_ROOT/licenses/android-sdk-preview-license"
           fi
 
       - name: Grant execute permission for Gradle wrapper
@@ -60,6 +74,39 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+
+      - name: Prepare release metadata
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_NAME: ${{ inputs.release_name }}
+        run: |
+          VERSION_NAME=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)
+          VERSION_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/[^0-9]//g' || true)
+          VERSION_NAME="${VERSION_NAME:-1.0}"
+          VERSION_CODE="${VERSION_CODE:-1}"
+
+          if [ "$REF_TYPE" = "tag" ]; then
+            RELEASE_TAG="$REF_NAME"
+          elif [ -n "$INPUT_TAG" ]; then
+            RELEASE_TAG="$INPUT_TAG"
+          else
+            RELEASE_TAG="v${VERSION_NAME}-r${RUN_NUMBER}"
+          fi
+
+          if [ -n "$INPUT_NAME" ]; then
+            RELEASE_TITLE="$INPUT_NAME"
+          else
+            RELEASE_TITLE="Herbarium ${RELEASE_TAG} (Release)"
+          fi
+
+          echo "APP_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          echo "RELEASE_TITLE=$RELEASE_TITLE" >> "$GITHUB_ENV"
 
       - name: Prepare release signing keystore
         env:
@@ -78,7 +125,7 @@ jobs:
             TEMP_PASS=$(openssl rand -hex 16)
             echo "::add-mask::$TEMP_PASS"
             keytool -genkeypair \
-              -v \
+              -noprompt \
               -keystore "$KEYSTORE_FILE" \
               -alias upload \
               -keyalg RSA \
@@ -86,7 +133,7 @@ jobs:
               -validity 3650 \
               -storepass "$TEMP_PASS" \
               -keypass "$TEMP_PASS" \
-              -dname "CN=Herbarium, OU=CI, O=Herbarium, L=Unknown, ST=Unknown, C=US"
+              -dname "CN=Herbarium, OU=Release, O=Herbarium, L=Unknown, ST=Unknown, C=US"
             echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
@@ -94,29 +141,85 @@ jobs:
             echo "::warning::RELEASE_KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD secrets are not configured. Signed with an ephemeral CI keystore (alias: upload)."
           fi
 
-      - name: Build Release APK
+      - name: Build & verify Release APK
         if: ${{ (github.event_name != 'workflow_dispatch') || (inputs.artifact_format == 'apk') || (inputs.artifact_format == 'both') }}
-        run: ./gradlew :app:assembleRelease --no-daemon
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon --no-configuration-cache
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "::error::Expected signed release APK not found at $APK_PATH"
+            exit 1
+          fi
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found in $SDK_ROOT/build-tools"
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
+          mkdir -p dist
+          cp "$APK_PATH" "dist/Herbarium-${RELEASE_TAG}-release.apk"
 
       - name: Build Release AAB
         if: ${{ (github.event_name == 'workflow_dispatch') && ((inputs.artifact_format == 'aab') || (inputs.artifact_format == 'both')) }}
-        run: ./gradlew :app:bundleRelease --no-daemon
+        run: |
+          ./gradlew :app:bundleRelease --no-daemon --no-configuration-cache
+          AAB_PATH="app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -f "$AAB_PATH" ]; then
+            echo "::error::Expected signed release AAB not found at $AAB_PATH"
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$AAB_PATH" "dist/Herbarium-${RELEASE_TAG}-release.aab"
 
-      - name: Upload Release APK
-        if: ${{ (github.event_name != 'workflow_dispatch') || (inputs.artifact_format == 'apk') || (inputs.artifact_format == 'both') }}
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ ! -d dist ] || [ -z "$(ls -A dist)" ]; then
+            echo "::error::No release files were produced in dist/"
+            exit 1
+          fi
+
+          NOTES_FILE="${{ runner.temp }}/release-notes.md"
+          {
+            echo "## Herbarium ${RELEASE_TAG}"
+            echo ""
+            echo "- **Build type:** Release (signed, non-debug)"
+            echo "- **Version:** ${APP_VERSION_NAME} (code ${APP_VERSION_CODE})"
+            echo "- **Commit:** \`${SHA:0:7}\`"
+            if [ "${SIGNING_MODE:-}" = "configured" ]; then
+              echo "- **Signing:** Persistent repository release keystore"
+            else
+              echo "- **Signing:** Ephemeral CI release keystore (if updating from an older build signed with a different key, uninstall the previous app before installing this APK)"
+            fi
+          } > "$NOTES_FILE"
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/* --clobber
+            gh release edit "$RELEASE_TAG" \
+              --title "$RELEASE_TITLE" \
+              --notes-file "$NOTES_FILE" \
+              --draft=false \
+              --prerelease=false
+          else
+            gh release create "$RELEASE_TAG" dist/* \
+              --target "$SHA" \
+              --title "$RELEASE_TITLE" \
+              --notes-file "$NOTES_FILE" \
+              --latest
+          fi
+
+          RELEASE_URL=$(gh release view "$RELEASE_TAG" --json url -q .url)
+          echo "RELEASE_URL=$RELEASE_URL" >> "$GITHUB_ENV"
+
+      - name: Upload Actions Artifact (backup)
+        if: ${{ success() }}
         uses: actions/upload-artifact@v6
         with:
-          name: herbarium-release-apk
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload Release AAB
-        if: ${{ (github.event_name == 'workflow_dispatch') && ((inputs.artifact_format == 'aab') || (inputs.artifact_format == 'both')) }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: herbarium-release-aab
-          path: app/build/outputs/bundle/release/*.aab
+          name: herbarium-${{ env.RELEASE_TAG }}-release
+          path: dist/*
           if-no-files-found: error
           retention-days: 30
 
@@ -125,15 +228,18 @@ jobs:
         run: |
           {
             echo "## Herbarium Release Build"
+            if [ -n "${RELEASE_URL:-}" ]; then
+              echo "- **GitHub Release:** [${RELEASE_TAG}](${RELEASE_URL}) (download \`.apk\` directly — no \`.zip\`)"
+            fi
             if [ "${SIGNING_MODE:-}" = "configured" ]; then
               echo "- **Signing:** Repository release keystore secret"
             elif [ "${SIGNING_MODE:-}" = "ephemeral" ]; then
-              echo "- **Signing:** Ephemeral CI keystore (temporary key; configure \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in GitHub Repository Secrets with key alias \`upload\` for persistent release updates)"
+              echo "- **Signing:** Ephemeral CI keystore (configure \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in Repository Secrets with key alias \`upload\` for persistent in-place updates)"
             else
               echo "- **Signing:** Build failed before keystore preparation"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Clean up keystore
+      - name: Clean up temporary files
         if: always()
         run: rm -f "${{ github.workspace }}/my-upload-key.jks"
