@@ -36,6 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -84,6 +85,8 @@ class SeedbedViewModel(application: Application) : AndroidViewModel(application)
                 val ovMap = overrides.associateBy { it.packageName }
                 val btMap = btOverrides.associateBy { it.address }
                 Triple(t, ovMap, btMap)
+            }.catch {
+                _uiState.update { it.copy(settingsLoaded = true) }
             }.collectLatest { (t, ovMap, btMap) ->
                 val packChanged = _uiState.value.settings.iconPackPackage != t.settings.iconPackPackage
                 if (packChanged) {

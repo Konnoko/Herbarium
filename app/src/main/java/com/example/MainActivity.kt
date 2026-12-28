@@ -135,7 +135,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        ensureWallpaperWindowAttached()
         viewModel.refreshSystemState()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            ensureWallpaperWindowAttached()
+        }
+    }
+
+    private fun ensureWallpaperWindowAttached() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        window.decorView.post {
+            window.decorView.requestApplyInsets()
+            window.decorView.invalidate()
+        }
     }
 
     override fun onStop() {
@@ -145,8 +162,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         // Standard launcher behavior when Home button is pressed: return to user's default Home Screen
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+        if (intent.hasCategory(Intent.CATEGORY_HOME) || intent.action == Intent.ACTION_MAIN) {
             viewModel.triggerReturnToDefaultHome()
         }
     }
@@ -179,7 +197,7 @@ private fun SeedbedLauncherRoot(
         }
     }
 
-    // Keep transparent window + wallpaper surface active for SYSTEM_WALLPAPER (and transparent nav bar always)
+    // Keep transparent window + wallpaper surface active without calling setFormat repeatedly (avoids black surface recreation)
     LaunchedEffect(
         uiState.settings.wallpaperMode,
         uiState.settings.landscapeWallpaperMode,
@@ -187,7 +205,6 @@ private fun SeedbedLauncherRoot(
         uiState.settings.themeMode
     ) {
         val window = activity.window
-        window.setFormat(PixelFormat.TRANSLUCENT)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
             if (Build.VERSION.SDK_INT < 35) {
@@ -223,6 +240,22 @@ private fun SeedbedLauncherRoot(
             var wasOnboardingActive by remember { mutableStateOf(false) }
             var checkedFirstLaunchOverlay by remember { mutableStateOf(false) }
 
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                        revealBlurTarget = false
+                    } else if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        revealBlurTarget = false
+                        if (uiState.settings.onboardingCompleted) {
+                            showLaunchOverlay = false
+                        }
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
             LaunchedEffect(uiState.settingsLoaded) {
                 if (uiState.settingsLoaded && !checkedFirstLaunchOverlay) {
                     checkedFirstLaunchOverlay = true
@@ -241,9 +274,12 @@ private fun SeedbedLauncherRoot(
                         wasOnboardingActive = true
                     } else if (wasOnboardingActive) {
                         wasOnboardingActive = false
-                        revealBlurTarget = true
-                        kotlinx.coroutines.delay(16L)
-                        revealBlurTarget = false
+                        try {
+                            revealBlurTarget = true
+                            kotlinx.coroutines.delay(16L)
+                        } finally {
+                            revealBlurTarget = false
+                        }
                     }
                 }
             }
@@ -284,6 +320,7 @@ private fun SeedbedLauncherRoot(
             var showSettings by remember { mutableStateOf(false) }
             var showClockConfig by remember { mutableStateOf(false) }
             var showClockMaskEditor by remember { mutableStateOf(false) }
+            var showClockAutoPreview by remember { mutableStateOf(false) }
             var clockMaskBounds by remember { mutableStateOf(Rect.Zero) }
             var clockMaskRootSize by remember { mutableStateOf(IntSize.Zero) }
             var clockEditorZoom by remember { mutableFloatStateOf(1f) }
@@ -324,6 +361,7 @@ private fun SeedbedLauncherRoot(
                     showSettings = false
                     showClockConfig = false
                     showClockMaskEditor = false
+                    showClockAutoPreview = false
                     showBluetoothConfig = false
                     floatingIconMenu = null
                     floatingWidgetMenu = null
@@ -870,6 +908,23 @@ private fun SeedbedLauncherRoot(
                         }
                     )
                 }
+
+                // 8b. Dedicated Desktop Wallpaper Depth Auto-Preview window
+                if (showClockAutoPreview) {
+                    com.example.ui.screens.DepthClockAutoPreviewDialog(
+                        settings = uiState.settings,
+                        isLandscape = isLandscape,
+                        widgetBoundsInRoot = clockMaskBounds,
+                        rootSizePx = clockMaskRootSize,
+                        onUpdateSettings = viewModel::updateSettings,
+                        onOpenManualEditor = {
+                            clockEditorZoom = 1f
+                            clockEditorPan = Offset.Zero
+                            showClockMaskEditor = true
+                        },
+                        onDismiss = { showClockAutoPreview = false }
+                    )
+                }
             }
 
             // ---- Bottom Sheets & Editors ----
@@ -1040,6 +1095,7 @@ private fun SeedbedLauncherRoot(
                     installedApps = uiState.resolvedApps,
                     onUpdateSettings = viewModel::updateSettings,
                     onOpenMaskEditor = { showClockMaskEditor = true },
+                    onOpenAutoPreview = { showClockAutoPreview = true },
                     onDismiss = { showClockConfig = false }
                 )
             }
@@ -1049,6 +1105,10 @@ private fun SeedbedLauncherRoot(
                     bluetoothState = uiState.bluetoothState,
                     overrides = uiState.bluetoothOverrides,
                     pinnedAddress = uiState.settings.pinnedBluetoothAddress,
+                    showBackground = uiState.settings.bluetoothWidgetBackground,
+                    onToggleBackground = { enabled ->
+                        viewModel.updateSettings { it.copy(bluetoothWidgetBackground = enabled) }
+                    },
                     onRequestPermission = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)

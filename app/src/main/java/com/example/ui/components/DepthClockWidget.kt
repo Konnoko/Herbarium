@@ -493,6 +493,8 @@ fun DepthClockWidget(
             val req = remember(cutoutFile.absolutePath, clockCfg.cutoutPhotoVersion) {
                 ImageRequest.Builder(context)
                     .data(cutoutFile)
+                    .size(coil.size.Size.ORIGINAL)
+                    .crossfade(false)
                     .memoryCacheKey("clock_bg_${cutoutFile.absolutePath}_${clockCfg.cutoutPhotoVersion}")
                     .build()
             }
@@ -500,6 +502,7 @@ fun DepthClockWidget(
                 model = req,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                 modifier = Modifier.fillMaxSize()
             )
         } else if (isInteractivePreview && effectiveWallpaperMode == WallpaperMode.SYSTEM_WALLPAPER) {
@@ -549,7 +552,8 @@ fun DepthClockWidget(
                             size.width.roundToInt().coerceAtLeast(1),
                             size.height.roundToInt().coerceAtLeast(1)
                         ),
-                        blendMode = BlendMode.DstOut
+                        blendMode = BlendMode.DstOut,
+                        filterQuality = androidx.compose.ui.graphics.FilterQuality.High
                     )
                 }
         } else if (clockOpacity < 0.999f) {

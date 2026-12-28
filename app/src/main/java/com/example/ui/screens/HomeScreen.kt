@@ -425,6 +425,8 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(topGridSpacing))
 
             // Multi-page adaptive Home Grid (strictly bounded above the Dock with symmetric margins)
+            val latestUiState by rememberUpdatedState(uiState)
+            val latestPages by rememberUpdatedState(pages)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -453,6 +455,7 @@ fun HomeScreen(
                 if (pages.isNotEmpty()) {
                     HorizontalPager(
                         state = pagerState,
+                        beyondViewportPageCount = (pages.size - 1).coerceIn(1, 10),
                         userScrollEnabled = activeDrag == null && resizingWidgetId == null,
                         modifier = Modifier.fillMaxSize()
                     ) { pageIndex ->
@@ -490,6 +493,7 @@ fun HomeScreen(
                             isClockMaskEditing = isClockMaskEditing,
                             onOpenBluetoothConfig = onOpenBluetoothConfig,
                             desktopItemsAlpha = desktopItemsAlpha,
+                            desktopItemsHidden = desktopItemsHidden,
                             onAppClick = { app ->
                                 if (desktopItemsHidden) return@HomePageGridCanvas
                                 if (resizingWidgetId != null) resizingWidgetId = null else onAppClick(app)
@@ -541,6 +545,12 @@ fun HomeScreen(
                                 isHoveringDock = canDropInDock && dockBoundsInRoot.inflate(16f).contains(newPtr)
 
                                 if (!isHoveringDock && gridBoundsInRoot.width > 0f && gridBoundsInRoot.height > 0f) {
+                                    val destPage = latestPages.getOrNull(pagerState.currentPage)
+                                    val destPageItems = if (destPage != null) {
+                                        latestUiState.itemsOnPage(destPage.id, isLandscape)
+                                    } else {
+                                        pageItems
+                                    }
                                     val cellW = gridBoundsInRoot.width / cols
                                     val cellH = gridBoundsInRoot.height / rows
                                     val dragSpanX = (if (isLandscape) cur.item.landscapeSpanX else cur.item.portraitSpanX).coerceIn(1, cols)
@@ -550,7 +560,7 @@ fun HomeScreen(
                                     val ptrRow = floor((newPtr.y - gridBoundsInRoot.top) / cellH).toInt().coerceIn(0, rows - 1)
 
                                     val mergeTarget = if (cur.item.type == ItemType.APP) {
-                                        pageItems.firstOrNull { candidate ->
+                                        destPageItems.firstOrNull { candidate ->
                                             candidate.id != cur.item.id &&
                                                 (candidate.type == ItemType.APP || candidate.type == ItemType.FOLDER) &&
                                                 (if (isLandscape) candidate.landscapeCol else candidate.portraitCol) == ptrCol &&
@@ -578,7 +588,7 @@ fun HomeScreen(
                                             Triple(rawC, rawR, true)
                                         } else {
                                             resolveSmartGridDropCell(
-                                                pageItems = pageItems,
+                                                pageItems = destPageItems,
                                                 draggedItemId = cur.item.id,
                                                 rawCol = rawC,
                                                 rawRow = rawR,
@@ -597,12 +607,12 @@ fun HomeScreen(
                                     }
 
                                     val now = System.currentTimeMillis()
-                                    if (now - lastPageFlipTime > 650L) {
-                                        val edgePx = with(density) { 26.dp.toPx() }
+                                    if (!pagerState.isScrollInProgress && now - lastPageFlipTime > 520L) {
+                                        val edgePx = with(density) { 28.dp.toPx() }
                                         if (newPtr.x < gridBoundsInRoot.left + edgePx && pagerState.currentPage > 0) {
                                             lastPageFlipTime = now
                                             scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
-                                        } else if (newPtr.x > gridBoundsInRoot.right - edgePx && pagerState.currentPage < pages.lastIndex) {
+                                        } else if (newPtr.x > gridBoundsInRoot.right - edgePx && pagerState.currentPage < latestPages.lastIndex) {
                                             lastPageFlipTime = now
                                             scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                                         }
@@ -616,7 +626,7 @@ fun HomeScreen(
                             },
                             onDragEnd = {
                                 val cur = activeDrag ?: return@HomePageGridCanvas
-                                val destPage = pages.getOrNull(pagerState.currentPage)
+                                val destPage = latestPages.getOrNull(pagerState.currentPage)
                                 val movedDist = cur.dragOffset.getDistance()
                                 when {
                                     movedDist < 24f && ItemType.isAnyWidget(cur.item.type) -> {
@@ -1077,6 +1087,7 @@ private fun HomePageGridCanvas(
     isClockMaskEditing: Boolean,
     onOpenBluetoothConfig: () -> Unit,
     desktopItemsAlpha: Float = 1f,
+    desktopItemsHidden: Boolean = false,
     onAppClick: (ResolvedApp) -> Unit,
     onFolderClick: (FolderEntity) -> Unit,
     onEmptyTap: () -> Unit,
@@ -1273,6 +1284,7 @@ private fun HomePageGridCanvas(
             val maxLabelWidth = (cellWidth - 6.dp).coerceAtLeast(effectiveIconSize + 16.dp)
             val latestItem by rememberUpdatedState(item)
             val isClockItem = item.type == ItemType.WIDGET_CLOCK_DEPTH
+            val isItemInteractable = !desktopItemsHidden || isClockItem
 
             Box(
                 modifier = Modifier
@@ -1293,24 +1305,30 @@ private fun HomePageGridCanvas(
                         itemPosInRoot = coords.positionInRoot()
                         itemSizePx = Offset(coords.size.width.toFloat(), coords.size.height.toFloat())
                     }
-                    .pointerInput(item.id, isLandscape) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { startOffset ->
-                                latestOnStartDrag(
-                                    latestItem,
-                                    itemPosInRoot,
-                                    itemSizePx,
-                                    itemPosInRoot + startOffset
+                    .then(
+                        if (isItemInteractable) {
+                            Modifier.pointerInput(item.id, isLandscape) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { startOffset ->
+                                        latestOnStartDrag(
+                                            latestItem,
+                                            itemPosInRoot,
+                                            itemSizePx,
+                                            itemPosInRoot + startOffset
+                                        )
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        latestOnDragDelta(dragAmount)
+                                    },
+                                    onDragEnd = { latestOnDragEnd() },
+                                    onDragCancel = { latestOnDragCancel() }
                                 )
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                latestOnDragDelta(dragAmount)
-                            },
-                            onDragEnd = { latestOnDragEnd() },
-                            onDragCancel = { latestOnDragCancel() }
-                        )
-                    }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .then(
                         if (isMergeTarget) {
                             Modifier.border(2.dp, primary, RoundedCornerShape(18.dp))
@@ -1318,7 +1336,7 @@ private fun HomePageGridCanvas(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                if (!isBeingDragged) {
+                if (!isBeingDragged && (isItemInteractable || desktopItemsAlpha > 0.02f)) {
                     when (item.type) {
                         ItemType.APP -> {
                             val app = uiState.resolveApp(item.packageName)
@@ -1327,7 +1345,7 @@ private fun HomePageGridCanvas(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .clip(RoundedCornerShape(14.dp))
-                                        .clickable { onAppClick(app) }
+                                        .clickable(enabled = isItemInteractable) { onAppClick(app) }
                                         .testTag("home_app_${app.packageName}"),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1358,7 +1376,7 @@ private fun HomePageGridCanvas(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .clip(RoundedCornerShape(14.dp))
-                                        .clickable { onFolderClick(folder) }
+                                        .clickable(enabled = isItemInteractable) { onFolderClick(folder) }
                                         .testTag("home_folder_${folder.id}"),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1421,9 +1439,11 @@ private fun HomePageGridCanvas(
                                 overrides = uiState.bluetoothOverrides,
                                 settings = uiState.settings,
                                 isLandscape = isLandscape,
-                                onClick = {
-                                    if (resizingWidgetId != null) onExitWidgetResize() else onOpenBluetoothConfig()
-                                },
+                                onClick = if (isItemInteractable) {
+                                    {
+                                        if (resizingWidgetId != null) onExitWidgetResize() else onOpenBluetoothConfig()
+                                    }
+                                } else null,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("home_widget_bluetooth")
@@ -1438,18 +1458,20 @@ private fun HomePageGridCanvas(
                         ItemType.WIDGET_MUSIC_CONTROLS,
                         ItemType.WIDGET_MUSIC_INFO,
                         ItemType.WIDGET_MUSIC_TRANSPARENT -> {
-                            MusicWidgetCard(
-                                mediaState = uiState.mediaState,
-                                widgetType = item.type,
-                                settings = uiState.settings,
-                                isLandscape = isLandscape,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            if (isItemInteractable) {
+                                MusicWidgetCard(
+                                    mediaState = uiState.mediaState,
+                                    widgetType = item.type,
+                                    settings = uiState.settings,
+                                    isLandscape = isLandscape,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
 
                         ItemType.WIDGET_SYSTEM -> {
                             val widgetId = item.appWidgetId
-                            if (widgetId != null) {
+                            if (widgetId != null && isItemInteractable) {
                                 SystemWidgetView(
                                     appWidgetId = widgetId,
                                     widgetHostManager = widgetHostManager,

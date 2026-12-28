@@ -93,7 +93,9 @@ object WallpaperHelper {
         widgetLeftFrac: Float,
         widgetTopFrac: Float,
         widgetRightFrac: Float,
-        widgetBottomFrac: Float
+        widgetBottomFrac: Float,
+        sensitivity: Float = 0.5f,
+        permissiveForPreview: Boolean = false
     ): Bitmap? = withContext(Dispatchers.Default) {
         val lPct = (widgetLeftFrac.coerceIn(0f, 1f) * 100f).roundToInt()
         val tPct = (widgetTopFrac.coerceIn(0f, 1f) * 100f).roundToInt()
@@ -101,26 +103,62 @@ object WallpaperHelper {
         val bPct = (widgetBottomFrac.coerceIn(0f, 1f) * 100f).roundToInt()
         if (rPct <= lPct || bPct <= tPct) return@withContext null
 
+        val sensPct = (sensitivity.coerceIn(0f, 1f) * 100f).roundToInt()
         val sourceKey = when {
             cutoutPhotoFile != null -> "cutout:${cutoutPhotoFile.absolutePath}:$sourceVersion"
             wallpaperMode == WallpaperMode.CUSTOM_PHOTO && !customWallpaperPath.isNullOrBlank() ->
                 "custom:$customWallpaperPath:$sourceVersion"
             else -> "system:${cachedSystemLuminanceAtMs}"
         }
-        val cacheKey = "$sourceKey|$lPct,$tPct,$rPct,$bPct"
+        val cacheKey = "$sourceKey|$lPct,$tPct,$rPct,$bPct|$sensPct|$permissiveForPreview"
         autoClockMaskCache[cacheKey]?.let { if (!it.isRecycled) return@withContext it }
 
         val sampledWallpaper: Bitmap = when {
-            cutoutPhotoFile != null -> decodeTinyBitmapFromFile(cutoutPhotoFile.absolutePath, maxSide = 256)
+            cutoutPhotoFile != null -> decodeTinyBitmapFromFile(cutoutPhotoFile.absolutePath, maxSide = 640)
             wallpaperMode == WallpaperMode.CUSTOM_PHOTO && !customWallpaperPath.isNullOrBlank() ->
-                decodeTinyBitmapFromFile(customWallpaperPath, maxSide = 256)
+                decodeTinyBitmapFromFile(customWallpaperPath, maxSide = 640)
             wallpaperMode == WallpaperMode.SYSTEM_WALLPAPER ->
-                tryReadTinySystemWallpaperBitmap(context, maxSide = 256)
+                tryReadTinySystemWallpaperBitmap(context, maxSide = 640)
             else -> null
         } ?: return@withContext null
 
-        val gridW = 128
-        val gridH = 72
+        computeAutoClockDepthMaskFromBitmap(
+            sourceBitmap = sampledWallpaper,
+            recycleSource = true,
+            isStandaloneCrop = cutoutPhotoFile != null,
+            widgetLeftFrac = widgetLeftFrac,
+            widgetTopFrac = widgetTopFrac,
+            widgetRightFrac = widgetRightFrac,
+            widgetBottomFrac = widgetBottomFrac,
+            sensitivity = sensitivity,
+            permissiveForPreview = permissiveForPreview,
+            cacheKey = cacheKey
+        )
+    }
+
+    suspend fun computeAutoClockDepthMaskFromBitmap(
+        sourceBitmap: Bitmap,
+        recycleSource: Boolean = false,
+        isStandaloneCrop: Boolean = false,
+        widgetLeftFrac: Float,
+        widgetTopFrac: Float,
+        widgetRightFrac: Float,
+        widgetBottomFrac: Float,
+        sensitivity: Float = 0.5f,
+        permissiveForPreview: Boolean = false,
+        cacheKey: String? = null
+    ): Bitmap? = withContext(Dispatchers.Default) {
+        val lPct = (widgetLeftFrac.coerceIn(0f, 1f) * 100f).roundToInt()
+        val tPct = (widgetTopFrac.coerceIn(0f, 1f) * 100f).roundToInt()
+        val rPct = (widgetRightFrac.coerceIn(0f, 1f) * 100f).roundToInt()
+        val bPct = (widgetBottomFrac.coerceIn(0f, 1f) * 100f).roundToInt()
+        if (rPct <= lPct || bPct <= tPct) {
+            if (recycleSource) sourceBitmap.recycle()
+            return@withContext null
+        }
+        val sampledWallpaper = sourceBitmap
+        val gridW = 320
+        val gridH = 180
         val cropGrid = Bitmap.createBitmap(gridW, gridH, Bitmap.Config.ARGB_8888)
         try {
             val cropCanvas = Canvas(cropGrid)
@@ -131,7 +169,7 @@ object WallpaperHelper {
             val srcRight: Float
             val srcBottom: Float
 
-            if (cutoutPhotoFile != null) {
+            if (isStandaloneCrop) {
                 // Standalone clock photo fills the widget box directly (ContentScale.Crop)
                 val widgetRatio = ((rPct - lPct).coerceAtLeast(1) / (bPct - tPct).coerceAtLeast(1).toFloat())
                 val srcRatio = srcW / srcH.coerceAtLeast(1f)
@@ -203,7 +241,9 @@ object WallpaperHelper {
                 }
             }
             val bgSpread = (varSum / bgCount).toFloat().coerceIn(8f, 65f)
-            val diffThreshold = (bgSpread * 1.95f).coerceIn(28f, 92f)
+            // Higher sensitivity lowers the contrast threshold to include softer subject edges
+            val sensFactor = (1.35f - sensitivity.coerceIn(0f, 1f) * 0.72f)
+            val diffThreshold = (bgSpread * 1.95f * sensFactor).coerceIn(18f, 105f)
 
             // 2. Score foreground candidacy primarily in lower-to-mid rows (subjects rising from below)
             val isFg = BooleanArray(n)
@@ -211,9 +251,9 @@ object WallpaperHelper {
             var strongContrastSum = 0f
             for (y in 0 until gridH) {
                 val yNorm = y.toFloat() / (gridH - 1).toFloat()
-                // Ignore very top 14% unless strongly distinct, favor lower 65% where subjects overlap clock
-                if (yNorm < 0.14f) continue
-                val rowThreshold = diffThreshold * if (yNorm < 0.42f) 1.28f else 0.92f
+                // Ignore very top 12% unless strongly distinct, favor lower 68% where subjects overlap clock
+                if (yNorm < 0.12f) continue
+                val rowThreshold = diffThreshold * if (yNorm < 0.42f) 1.24f else 0.92f
                 val rowOff = y * gridW
                 for (x in 0 until gridW) {
                     val c = px[rowOff + x]
@@ -264,8 +304,11 @@ object WallpaperHelper {
 
             val connectedRatio = tail.toFloat() / n.toFloat()
             val avgContrast = if (fgCount > 0) strongContrastSum / fgCount else 0f
+            val minConnected = if (permissiveForPreview) 0.015f else 0.045f
+            val maxConnected = if (permissiveForPreview) 0.85f else 0.68f
+            val minContrastRatio = if (permissiveForPreview) 0.85f else 1.08f
             // Guard against flat/noisy/gradient wallpapers with no clear overlapping subject
-            if (connectedRatio < 0.05f || connectedRatio > 0.68f || avgContrast < diffThreshold * 1.12f) {
+            if (connectedRatio < minConnected || connectedRatio > maxConnected || avgContrast < diffThreshold * minContrastRatio) {
                 return@withContext null
             }
 
@@ -299,12 +342,14 @@ object WallpaperHelper {
 
             val maskBitmap = Bitmap.createBitmap(gridW, gridH, Bitmap.Config.ARGB_8888)
             maskBitmap.setPixels(outPixels, 0, gridW, 0, 0, gridW, gridH)
-            if (autoClockMaskCache.size >= 8) autoClockMaskCache.clear()
-            autoClockMaskCache[cacheKey] = maskBitmap
+            if (cacheKey != null) {
+                if (autoClockMaskCache.size >= 8) autoClockMaskCache.clear()
+                autoClockMaskCache[cacheKey] = maskBitmap
+            }
             maskBitmap
         } finally {
             cropGrid.recycle()
-            sampledWallpaper.recycle()
+            if (recycleSource) sampledWallpaper.recycle()
         }
     }
 
@@ -533,25 +578,50 @@ object WallpaperHelper {
      * so multiple widgets avoid repeating synchronous Binder IPC.
      */
     suspend fun getSystemWallpaperLuminance(context: Context): Float? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return null
         val now = System.currentTimeMillis()
         cachedSystemLuminance?.let { cached ->
             if (now - cachedSystemLuminanceAtMs < 5_000L) return cached
         }
         return withContext(Dispatchers.IO) {
             runCatching {
-                val wm = WallpaperManager.getInstance(context)
-                val colors = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM) ?: return@runCatching null
-                val supportsDarkText = (colors.colorHints and android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
-                val result = if (supportsDarkText) {
-                    0.84f
-                } else {
-                    val primaryArgb = colors.primaryColor.toArgb()
-                    val lum = ColorUtils.calculateLuminance(primaryArgb).toFloat().coerceIn(0f, 1f)
-                    if (lum >= 0.72f) 0.76f else lum.coerceAtMost(0.36f)
+                var result: Float? = null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    val wm = WallpaperManager.getInstance(context)
+                    val colors = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+                    if (colors != null) {
+                        val supportsDarkText = (colors.colorHints and android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
+                        result = if (supportsDarkText) {
+                            0.84f
+                        } else {
+                            val primaryLum = ColorUtils.calculateLuminance(colors.primaryColor.toArgb()).toFloat().coerceIn(0f, 1f)
+                            val secondaryLum = colors.secondaryColor?.let {
+                                ColorUtils.calculateLuminance(it.toArgb()).toFloat().coerceIn(0f, 1f)
+                            } ?: primaryLum
+                            val combinedLum = primaryLum * 0.7f + secondaryLum * 0.3f
+                            if (combinedLum >= 0.62f) 0.78f else combinedLum.coerceAtMost(0.42f)
+                        }
+                    }
                 }
-                cachedSystemLuminance = result
-                cachedSystemLuminanceAtMs = System.currentTimeMillis()
+                if (result == null) {
+                    val tiny = tryReadTinySystemWallpaperBitmap(context, maxSide = 48)
+                    if (tiny != null) {
+                        try {
+                            val px = IntArray(tiny.width * tiny.height)
+                            tiny.getPixels(px, 0, tiny.width, 0, 0, tiny.width, tiny.height)
+                            if (px.isNotEmpty()) {
+                                var lumSum = 0.0
+                                for (c in px) lumSum += ColorUtils.calculateLuminance(c)
+                                result = (lumSum / px.size).toFloat().coerceIn(0f, 1f)
+                            }
+                        } finally {
+                            tiny.recycle()
+                        }
+                    }
+                }
+                if (result != null) {
+                    cachedSystemLuminance = result
+                    cachedSystemLuminanceAtMs = System.currentTimeMillis()
+                }
                 result
             }.getOrNull()
         }

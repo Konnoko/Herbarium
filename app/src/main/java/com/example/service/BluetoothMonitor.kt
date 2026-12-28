@@ -19,10 +19,15 @@ import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class BluetoothDeviceKind(val typicalHours: Float) {
     EARBUDS(6f),
@@ -79,6 +84,9 @@ class BluetoothMonitor(private val context: Context) {
     private var receiverRegistered = false
     private var headsetProxy: BluetoothProfile? = null
     private var a2dpProxy: BluetoothProfile? = null
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshRunning = AtomicBoolean(false)
+    private val refreshPending = AtomicBoolean(false)
 
     private val bluetoothManager: BluetoothManager?
         get() = runCatching { context.getSystemService(BluetoothManager::class.java) }.getOrNull()
@@ -226,14 +234,40 @@ class BluetoothMonitor(private val context: Context) {
         }
     }
 
-    @SuppressLint("MissingPermission")
     fun refresh(forceBatteryPoll: Boolean = false) {
+        if (!refreshRunning.compareAndSet(false, true)) {
+            if (forceBatteryPoll) refreshPending.set(true)
+            refreshPending.set(true)
+            return
+        }
+        ioScope.launch {
+            var pollBattery = forceBatteryPoll
+            try {
+                while (true) {
+                    refreshInternal(pollBattery)
+                    if (refreshPending.compareAndSet(true, false)) {
+                        pollBattery = false
+                    } else {
+                        break
+                    }
+                }
+            } finally {
+                refreshRunning.set(false)
+                if (refreshPending.compareAndSet(true, false)) {
+                    refresh(false)
+                }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun refreshInternal(forceBatteryPoll: Boolean) {
         val granted = hasConnectPermission()
         val adapter = bluetoothAdapter
         if (!granted) {
             _state.value = BluetoothHubState(
                 hasPermission = false,
-                isBluetoothEnabled = adapter?.isEnabled == true,
+                isBluetoothEnabled = runCatching { adapter?.isEnabled == true }.getOrDefault(false),
                 devices = emptyList()
             )
             return

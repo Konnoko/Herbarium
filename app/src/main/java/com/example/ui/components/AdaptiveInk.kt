@@ -80,9 +80,10 @@ fun rememberSurfaceInkPalette(
         }
     }
 
+    val fallbackLum = if (ext.isDark) 0.25f else 0.78f
     val baseWallpaperLum = overrideWallpaperLum ?: when (effectiveMode) {
         WallpaperMode.CUSTOM_PHOTO,
-        WallpaperMode.SYSTEM_WALLPAPER -> sampledPhotoLum ?: 0.25f
+        WallpaperMode.SYSTEM_WALLPAPER -> sampledPhotoLum ?: fallbackLum
     }
 
     val toneAlpha = effectiveDim.coerceIn(0f, 0.85f)

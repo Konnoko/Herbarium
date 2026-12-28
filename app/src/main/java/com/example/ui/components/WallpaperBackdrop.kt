@@ -106,15 +106,19 @@ fun WallpaperBackdrop(
         }
         outgoingSpec = activeSpec
         activeSpec = targetSpec
-        transitionProgress.snapTo(0f)
-        transitionProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(
-                durationMillis = 580,
-                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+        try {
+            transitionProgress.snapTo(0f)
+            transitionProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 580,
+                    easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                )
             )
-        )
-        outgoingSpec = null
+        } finally {
+            outgoingSpec = null
+            transitionProgress.snapTo(1f)
+        }
     }
 
     val progress = transitionProgress.value.coerceIn(0f, 1f)

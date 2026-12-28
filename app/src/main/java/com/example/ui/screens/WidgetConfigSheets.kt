@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.AutoFixOff
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.BluetoothConnected
@@ -123,6 +124,7 @@ fun DepthClockConfigSheet(
     installedApps: List<ResolvedApp> = emptyList(),
     onUpdateSettings: ((SeedbedSettings) -> SeedbedSettings) -> Unit,
     onOpenMaskEditor: (() -> Unit)? = null,
+    onOpenAutoPreview: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -352,8 +354,29 @@ fun DepthClockConfigSheet(
 
                             AnimatedVisibility(visible = clockCfg.depthEnabled) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    if (onOpenMaskEditor != null) {
+                                    if (onOpenAutoPreview != null) {
                                         Button(
+                                            onClick = {
+                                                onDismiss()
+                                                onOpenAutoPreview()
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("clock_auto_depth_preview_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.AutoFixHigh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(tr("Vista previa con escritorio · Aplicar automático", "Desktop preview · Auto-apply"))
+                                        }
+                                    }
+
+                                    if (onOpenMaskEditor != null) {
+                                        OutlinedButton(
                                             onClick = {
                                                 onDismiss()
                                                 onOpenMaskEditor()
@@ -375,8 +398,8 @@ fun DepthClockConfigSheet(
 
                                     Text(
                                         text = tr(
-                                            "Recorte manual activo: usa el pincel y la goma para borrar las zonas del reloj que quieras esconder detrás del fondo.",
-                                            "Manual cutout active: use the brush and eraser to mask parts of the clock behind the background."
+                                            "Usa la vista previa para aplicar el recorte automáticamente sobre tu fondo de escritorio, o ajústalo manualmente con la goma.",
+                                            "Use the preview window to automatically apply depth over your desktop wallpaper, or refine manually with the eraser."
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.mutedText
@@ -771,6 +794,8 @@ fun BluetoothDevicesSheet(
     bluetoothState: BluetoothHubState,
     overrides: Map<String, BluetoothDeviceOverrideEntity>,
     pinnedAddress: String?,
+    showBackground: Boolean = true,
+    onToggleBackground: (Boolean) -> Unit = {},
     onRequestPermission: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSystemBluetooth: () -> Unit,
@@ -819,6 +844,40 @@ fun BluetoothDevicesSheet(
                     IconButton(onClick = onOpenSystemBluetooth, modifier = Modifier.testTag("bt_system_settings_button")) {
                         Icon(Icons.Outlined.Settings, contentDescription = tr("Ajustes Bluetooth del sistema", "System Bluetooth settings"))
                     }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(0.75.dp, ext.border, RoundedCornerShape(16.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = tr("Fondo del widget", "Widget background"),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                        )
+                        Text(
+                            text = tr("Desactívalo para mostrar solo el icono y %", "Turn off to show only the icon and %"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.mutedText
+                        )
+                    }
+                    Switch(
+                        checked = showBackground,
+                        onCheckedChange = onToggleBackground,
+                        colors = SeedbedThemeDefaults.switchColors(),
+                        modifier = Modifier.testTag("bt_widget_background_switch")
+                    )
                 }
             }
 

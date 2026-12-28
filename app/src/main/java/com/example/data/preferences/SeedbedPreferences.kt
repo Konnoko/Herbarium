@@ -162,6 +162,7 @@ data class SeedbedSettings(
     val clockBrushStabilizer: Boolean = true,
     // Dedicated Bluetooth widget
     val pinnedBluetoothAddress: String? = null,
+    val bluetoothWidgetBackground: Boolean = true,
     // Onboarding / seeded flag
     val isSeeded: Boolean = false,
     val onboardingCompleted: Boolean = false,
@@ -371,6 +372,7 @@ class SeedbedPreferences(private val context: Context) {
         val CLOCK_BRUSH_OFFSET_DP = floatPreferencesKey("clock_brush_offset_dp")
         val CLOCK_BRUSH_STABILIZER = booleanPreferencesKey("clock_brush_stabilizer")
         val PINNED_BT_ADDRESS = stringPreferencesKey("pinned_bt_address")
+        val BLUETOOTH_WIDGET_BACKGROUND = booleanPreferencesKey("bluetooth_widget_background")
         val IS_SEEDED = booleanPreferencesKey("is_seeded")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val HAS_SHOWN_LAUNCH_OVERLAY = booleanPreferencesKey("has_shown_launch_overlay")
@@ -484,6 +486,7 @@ class SeedbedPreferences(private val context: Context) {
             clockBrushOffsetDp = (p[Keys.CLOCK_BRUSH_OFFSET_DP] ?: 40f).coerceIn(0f, 72f),
             clockBrushStabilizer = p[Keys.CLOCK_BRUSH_STABILIZER] ?: true,
             pinnedBluetoothAddress = p[Keys.PINNED_BT_ADDRESS]?.takeIf { it.isNotBlank() },
+            bluetoothWidgetBackground = p[Keys.BLUETOOTH_WIDGET_BACKGROUND] ?: true,
             isSeeded = p[Keys.IS_SEEDED] ?: false,
             onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
             hasShownLaunchOverlay = p[Keys.HAS_SHOWN_LAUNCH_OVERLAY] ?: false,
@@ -592,6 +595,7 @@ class SeedbedPreferences(private val context: Context) {
             p[Keys.CLOCK_BRUSH_OFFSET_DP] = next.clockBrushOffsetDp.coerceIn(0f, 72f)
             p[Keys.CLOCK_BRUSH_STABILIZER] = next.clockBrushStabilizer
             p[Keys.PINNED_BT_ADDRESS] = next.pinnedBluetoothAddress ?: ""
+            p[Keys.BLUETOOTH_WIDGET_BACKGROUND] = next.bluetoothWidgetBackground
             p[Keys.IS_SEEDED] = next.isSeeded
             p[Keys.ONBOARDING_COMPLETED] = next.onboardingCompleted
             p[Keys.HAS_SHOWN_LAUNCH_OVERLAY] = next.hasShownLaunchOverlay

@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
@@ -79,37 +80,39 @@ class SeedbedAccessibilityService : AccessibilityService() {
         suspend fun captureCleanScreenBitmap(context: Context): Bitmap? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
             val service = instance ?: return null
-            return suspendCancellableCoroutine { cont ->
-                val result = runCatching {
-                    service.takeScreenshot(
-                        Display.DEFAULT_DISPLAY,
-                        context.mainExecutor,
-                        object : TakeScreenshotCallback {
-                            override fun onSuccess(screenshotResult: ScreenshotResult) {
-                                val softwareCopy = runCatching {
-                                    screenshotResult.hardwareBuffer.use { hb ->
-                                        val hw = Bitmap.wrapHardwareBuffer(
-                                            hb,
-                                            screenshotResult.colorSpace
-                                        ) ?: return@use null
-                                        try {
-                                            hw.copy(Bitmap.Config.ARGB_8888, false)
-                                        } finally {
-                                            hw.recycle()
+            return withTimeoutOrNull(2_000L) {
+                suspendCancellableCoroutine { cont ->
+                    val result = runCatching {
+                        service.takeScreenshot(
+                            Display.DEFAULT_DISPLAY,
+                            context.mainExecutor,
+                            object : TakeScreenshotCallback {
+                                override fun onSuccess(screenshotResult: ScreenshotResult) {
+                                    val softwareCopy = runCatching {
+                                        screenshotResult.hardwareBuffer.use { hb ->
+                                            val hw = Bitmap.wrapHardwareBuffer(
+                                                hb,
+                                                screenshotResult.colorSpace
+                                            ) ?: return@use null
+                                            try {
+                                                hw.copy(Bitmap.Config.ARGB_8888, false)
+                                            } finally {
+                                                hw.recycle()
+                                            }
                                         }
-                                    }
-                                }.getOrNull()
-                                if (cont.isActive) cont.resume(softwareCopy)
-                            }
+                                    }.getOrNull()
+                                    if (cont.isActive) cont.resume(softwareCopy)
+                                }
 
-                            override fun onFailure(errorCode: Int) {
-                                if (cont.isActive) cont.resume(null)
+                                override fun onFailure(errorCode: Int) {
+                                    if (cont.isActive) cont.resume(null)
+                                }
                             }
-                        }
-                    )
-                }
-                if (result.isFailure && cont.isActive) {
-                    cont.resume(null)
+                        )
+                    }
+                    if (result.isFailure && cont.isActive) {
+                        cont.resume(null)
+                    }
                 }
             }
         }

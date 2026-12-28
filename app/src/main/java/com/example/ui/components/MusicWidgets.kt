@@ -120,6 +120,8 @@ fun MusicWidgetCard(
         else -> "music_widget_wide"
     }
 
+    val isCompletelyIdle = mediaState.hasPermission && !mediaState.hasActiveSession && mediaState.albumArt == null
+
     if (widgetType == ItemType.WIDGET_MUSIC_TRANSPARENT) {
         val transparentInk = rememberSurfaceInkPalette(
             settings = settings,
@@ -127,14 +129,22 @@ fun MusicWidgetCard(
             hasFrost = false,
             isLandscape = isLandscape
         )
-        TransparentMinimalMusicWidget(
-            mediaState = mediaState,
-            ink = transparentInk,
-            onTap = {
-                if (!mediaState.hasPermission) grantAccess() else openApp()
-            },
-            modifier = modifier.testTag(tag)
-        )
+        if (isCompletelyIdle) {
+            IdleMusicNoteWidget(
+                ink = transparentInk,
+                onOpenApp = openApp,
+                modifier = modifier.testTag(tag)
+            )
+        } else {
+            TransparentMinimalMusicWidget(
+                mediaState = mediaState,
+                ink = transparentInk,
+                onTap = {
+                    if (!mediaState.hasPermission) grantAccess() else openApp()
+                },
+                modifier = modifier.testTag(tag)
+            )
+        }
         return
     }
 
@@ -207,6 +217,8 @@ fun MusicWidgetCard(
     ) {
         if (!mediaState.hasPermission && widgetType != ItemType.WIDGET_MUSIC_COVER) {
             MinimalPermissionPrompt(ink = ink, onGrantClick = grantAccess)
+        } else if (isCompletelyIdle) {
+            IdleMusicNoteWidget(ink = ink, onOpenApp = openApp)
         } else {
             when (widgetType) {
                 ItemType.WIDGET_MUSIC_COVER -> CoverOnlyMusicWidget(
@@ -268,6 +280,28 @@ fun MusicWidgetCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun IdleMusicNoteWidget(
+    ink: SurfaceInkPalette,
+    onOpenApp: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .clickable(onClick = onOpenApp),
+        contentAlignment = Alignment.Center
+    ) {
+        val iconSize = (minOf(maxWidth, maxHeight) * 0.42f).coerceIn(20.dp, 48.dp)
+        Icon(
+            imageVector = Icons.Rounded.MusicNote,
+            contentDescription = tr("Abrir reproductor", "Open player"),
+            tint = ink.secondary,
+            modifier = Modifier.size(iconSize)
+        )
     }
 }
 
@@ -466,9 +500,7 @@ private fun SquareMinimalMusicWidget(
             verticalArrangement = Arrangement.Bottom
         ) {
             Text(
-                text = if (mediaState.hasActiveSession) {
-                    mediaState.title.ifBlank { tr("Sin título", "Untitled") }
-                } else tr("Silencio", "Silent"),
+                text = mediaState.title.ifBlank { tr("Sin título", "Untitled") },
                 style = (if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall)
                     .copy(fontWeight = FontWeight.SemiBold, shadow = txtShadow),
                 color = primaryColor,
@@ -775,9 +807,7 @@ private fun WideMinimalMusicWidget(
                             .clickable(onClick = onOpenApp)
                     ) {
                         Text(
-                            text = if (mediaState.hasActiveSession) {
-                                mediaState.title.ifBlank { tr("Sin título", "Untitled") }
-                            } else tr("Silencio", "Silent"),
+                            text = mediaState.title.ifBlank { tr("Sin título", "Untitled") },
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Medium,
                                 shadow = ink.textShadow
