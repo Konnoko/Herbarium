@@ -5,14 +5,9 @@ import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.os.Build
 import android.provider.Settings
-import android.view.Display
 import android.view.accessibility.AccessibilityEvent
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
 
 /**
  * Minimal AccessibilityService used strictly when the user explicitly activates
@@ -69,51 +64,6 @@ class SeedbedAccessibilityService : AccessibilityService() {
                 service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
             } else {
                 false
-            }
-        }
-
-        /**
-         * Captures a one-shot software ARGB_8888 bitmap of the default display on Android 11+ (API 30+)
-         * when the user has enabled Seedbed's Accessibility Service. Returns null safely on older OS
-         * versions, rate-limit errors, or when the service isn't connected.
-         */
-        suspend fun captureCleanScreenBitmap(context: Context): Bitmap? {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-            val service = instance ?: return null
-            return withTimeoutOrNull(2_000L) {
-                suspendCancellableCoroutine { cont ->
-                    val result = runCatching {
-                        service.takeScreenshot(
-                            Display.DEFAULT_DISPLAY,
-                            context.mainExecutor,
-                            object : TakeScreenshotCallback {
-                                override fun onSuccess(screenshotResult: ScreenshotResult) {
-                                    val softwareCopy = runCatching {
-                                        screenshotResult.hardwareBuffer.use { hb ->
-                                            val hw = Bitmap.wrapHardwareBuffer(
-                                                hb,
-                                                screenshotResult.colorSpace
-                                            ) ?: return@use null
-                                            try {
-                                                hw.copy(Bitmap.Config.ARGB_8888, false)
-                                            } finally {
-                                                hw.recycle()
-                                            }
-                                        }
-                                    }.getOrNull()
-                                    if (cont.isActive) cont.resume(softwareCopy)
-                                }
-
-                                override fun onFailure(errorCode: Int) {
-                                    if (cont.isActive) cont.resume(null)
-                                }
-                            }
-                        )
-                    }
-                    if (result.isFailure && cont.isActive) {
-                        cont.resume(null)
-                    }
-                }
             }
         }
 

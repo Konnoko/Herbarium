@@ -320,7 +320,6 @@ private fun SeedbedLauncherRoot(
             var showSettings by remember { mutableStateOf(false) }
             var showClockConfig by remember { mutableStateOf(false) }
             var showClockMaskEditor by remember { mutableStateOf(false) }
-            var showClockAutoPreview by remember { mutableStateOf(false) }
             var clockMaskBounds by remember { mutableStateOf(Rect.Zero) }
             var clockMaskRootSize by remember { mutableStateOf(IntSize.Zero) }
             var clockEditorZoom by remember { mutableFloatStateOf(1f) }
@@ -361,7 +360,6 @@ private fun SeedbedLauncherRoot(
                     showSettings = false
                     showClockConfig = false
                     showClockMaskEditor = false
-                    showClockAutoPreview = false
                     showBluetoothConfig = false
                     floatingIconMenu = null
                     floatingWidgetMenu = null
@@ -908,23 +906,6 @@ private fun SeedbedLauncherRoot(
                         }
                     )
                 }
-
-                // 8b. Dedicated Desktop Wallpaper Depth Auto-Preview window
-                if (showClockAutoPreview) {
-                    com.example.ui.screens.DepthClockAutoPreviewDialog(
-                        settings = uiState.settings,
-                        isLandscape = isLandscape,
-                        widgetBoundsInRoot = clockMaskBounds,
-                        rootSizePx = clockMaskRootSize,
-                        onUpdateSettings = viewModel::updateSettings,
-                        onOpenManualEditor = {
-                            clockEditorZoom = 1f
-                            clockEditorPan = Offset.Zero
-                            showClockMaskEditor = true
-                        },
-                        onDismiss = { showClockAutoPreview = false }
-                    )
-                }
             }
 
             // ---- Bottom Sheets & Editors ----
@@ -1095,7 +1076,6 @@ private fun SeedbedLauncherRoot(
                     installedApps = uiState.resolvedApps,
                     onUpdateSettings = viewModel::updateSettings,
                     onOpenMaskEditor = { showClockMaskEditor = true },
-                    onOpenAutoPreview = { showClockAutoPreview = true },
                     onDismiss = { showClockConfig = false }
                 )
             }

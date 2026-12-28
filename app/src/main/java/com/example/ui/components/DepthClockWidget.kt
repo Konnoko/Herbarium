@@ -412,42 +412,6 @@ fun DepthClockWidget(
         widgetBoundsInRoot.right <= rootW + 12f
     val autoLeftPct = if (isWidgetSettledOnScreen) ((widgetBoundsInRoot.left / rootW).coerceIn(0f, 1f) * 50f).roundToInt() else -1
     val autoTopPct = if (isWidgetSettledOnScreen) ((widgetBoundsInRoot.top / rootH).coerceIn(0f, 1f) * 50f).roundToInt() else -1
-    val autoRightPct = if (isWidgetSettledOnScreen) ((widgetBoundsInRoot.right / rootW).coerceIn(0f, 1f) * 50f).roundToInt() else -1
-    val autoBottomPct = if (isWidgetSettledOnScreen) ((widgetBoundsInRoot.bottom / rootH).coerceIn(0f, 1f) * 50f).roundToInt() else -1
-
-    val autoMaskBitmap by produceState<ImageBitmap?>(
-        initialValue = null,
-        isManualMode,
-        clockCfg.depthMaskPath,
-        cutoutFile?.absolutePath,
-        clockCfg.cutoutPhotoVersion,
-        effectiveWallpaperMode,
-        effectiveCustomPath,
-        effectiveCustomVersion,
-        autoLeftPct,
-        autoTopPct,
-        autoRightPct,
-        autoBottomPct
-    ) {
-        if (!isManualMode || !clockCfg.depthMaskPath.isNullOrBlank() || autoLeftPct < 0) {
-            value = null
-            return@produceState
-        }
-        val sourceVersion = if (cutoutFile != null) clockCfg.cutoutPhotoVersion else effectiveCustomVersion
-        val bmp = WallpaperHelper.computeAutoClockDepthMask(
-            context = context,
-            cutoutPhotoFile = cutoutFile,
-            wallpaperMode = effectiveWallpaperMode,
-            customWallpaperPath = effectiveCustomPath,
-            sourceVersion = sourceVersion,
-            widgetLeftFrac = autoLeftPct / 50f,
-            widgetTopFrac = autoTopPct / 50f,
-            widgetRightFrac = autoRightPct / 50f,
-            widgetBottomFrac = autoBottomPct / 50f
-        )
-        value = bmp?.asImageBitmap()
-    }
-
     val inkPalette = rememberSurfaceInkPalette(
         settings = settings,
         surfaceColor = if (hasStandaloneClockPhoto) Color.Black.copy(alpha = 0.25f) else Color.Transparent,
@@ -466,7 +430,7 @@ fun DepthClockWidget(
 
     val fontFamily = resolveClockFontFamily(clockCfg.fontStyle)
 
-    val activeDepthMask = manualMaskBitmap ?: autoMaskBitmap
+    val activeDepthMask = manualMaskBitmap
     val useManualMask = isManualMode && activeDepthMask != null
 
     BoxWithConstraints(
