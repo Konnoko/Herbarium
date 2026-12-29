@@ -304,7 +304,7 @@ fun WidgetPickerSheet(
                             }
                             MusicWidgetOptionCard(
                                 title = tr("Transparente", "Transparent"),
-                                subtitle = tr("3×1 · EXPERIMENTAL", "3×1 · EXPERIMENTAL"),
+                                subtitle = tr("3×1 · Minimalista", "3×1 · Minimal"),
                                 previewRatio = "transparent",
                                 testTag = "pick_music_widget_transparent",
                                 modifier = Modifier.weight(1f)

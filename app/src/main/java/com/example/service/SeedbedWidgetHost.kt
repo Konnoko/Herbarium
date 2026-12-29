@@ -131,9 +131,8 @@ fun computeWidgetMinSpan(
             com.example.data.db.ItemType.WIDGET_MUSIC_WIDE,
             com.example.data.db.ItemType.WIDGET_MUSIC_SLIM,
             com.example.data.db.ItemType.WIDGET_MUSIC_CONTROLS,
-            com.example.data.db.ItemType.WIDGET_MUSIC_TRANSPARENT,
-            com.example.data.db.ItemType.WIDGET_CLOCK_DEPTH -> 2 to 1
-            else -> 1 to 1 // COVER, SQUARE, INFO, BLUETOOTH adapt cleanly down to 1x1
+            com.example.data.db.ItemType.WIDGET_MUSIC_TRANSPARENT -> 2 to 1
+            else -> 1 to 1 // COVER, SQUARE, INFO, BLUETOOTH, CLOCK_DEPTH adapt cleanly down to 1x1
         }
         return WidgetMinSpan(
             minSpanX = minX.coerceIn(1, safeCols),

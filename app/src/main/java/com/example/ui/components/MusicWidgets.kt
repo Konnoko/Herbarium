@@ -1,5 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -139,6 +146,8 @@ fun MusicWidgetCard(
             TransparentMinimalMusicWidget(
                 mediaState = mediaState,
                 ink = transparentInk,
+                textAlignMode = settings.transparentMusicAlign,
+                showNowPlaying = settings.transparentMusicShowNowPlaying,
                 onTap = {
                     if (!mediaState.hasPermission) grantAccess() else openApp()
                 },
@@ -1474,42 +1483,198 @@ private fun CoverInfoMusicWidget(
 }
 
 /**
- * EXPERIMENTAL: Fully transparent widget that shows ONLY the currently playing song title.
+ * Fully transparent minimal music widget displaying Now playing... (animated 3 dots)
+ * or a 3-vertical-lines breathing equalizer icon, plus artist & song title.
  */
 @Composable
 private fun TransparentMinimalMusicWidget(
     mediaState: MediaPlaybackState,
     ink: SurfaceInkPalette,
+    textAlignMode: String = "LEFT",
+    showNowPlaying: Boolean = true,
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val label = when {
-        !mediaState.hasPermission -> tr("♪ Conectar música", "♪ Connect music")
-        mediaState.hasActiveSession && mediaState.title.isNotBlank() -> mediaState.title
-        else -> ""
+    val textShadow = ink.textShadow ?: androidx.compose.ui.graphics.Shadow(
+        color = if (ink.isLightInk) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.72f),
+        offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
+        blurRadius = 6f
+    )
+    val horizontalAlign = when (textAlignMode) {
+        "CENTER" -> Alignment.CenterHorizontally
+        "RIGHT" -> Alignment.End
+        else -> Alignment.Start
     }
+    val boxAlign = when (textAlignMode) {
+        "CENTER" -> Alignment.Center
+        "RIGHT" -> Alignment.CenterEnd
+        else -> Alignment.CenterStart
+    }
+    val textAlign = when (textAlignMode) {
+        "CENTER" -> TextAlign.Center
+        "RIGHT" -> TextAlign.End
+        else -> TextAlign.Start
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "transparentMusicAnim")
+    val dotPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "nowPlayingDots"
+    )
+    val breath1 by infiniteTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "breathBar1"
+    )
+    val breath2 by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.32f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "breathBar2"
+    )
+    val breath3 by infiniteTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 840, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "breathBar3"
+    )
+
+    val dotsText = when {
+        !mediaState.isPlaying -> ""
+        dotPhase < 1f -> "."
+        dotPhase < 2f -> ".."
+        else -> "..."
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .clickable(onClick = onTap)
             .padding(horizontal = 8.dp, vertical = 4.dp),
-        contentAlignment = Alignment.CenterStart
+        contentAlignment = boxAlign
     ) {
-        if (label.isNotEmpty()) {
+        if (!mediaState.hasPermission) {
             Text(
-                text = label,
+                text = tr("♪ Conectar música", "♪ Connect music"),
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Medium,
-                    shadow = ink.textShadow ?: androidx.compose.ui.graphics.Shadow(
-                        color = if (ink.isLightInk) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.72f),
-                        offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
-                        blurRadius = 6f
-                    )
+                    shadow = textShadow
                 ),
                 color = ink.primary,
-                maxLines = 2,
+                textAlign = textAlign,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        } else if (mediaState.hasActiveSession && mediaState.title.isNotBlank()) {
+            val subtitleLine = buildString {
+                if (mediaState.artist.isNotBlank()) {
+                    append(mediaState.artist)
+                    append(" · ")
+                }
+                append(mediaState.title)
+            }
+            if (showNowPlaying) {
+                Column(
+                    horizontalAlignment = horizontalAlign,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = if (mediaState.isPlaying) {
+                            "Now playing$dotsText"
+                        } else {
+                            tr("En pausa", "Paused")
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            shadow = textShadow
+                        ),
+                        color = ink.secondary,
+                        textAlign = textAlign,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = subtitleLine,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            shadow = textShadow
+                        ),
+                        color = ink.primary,
+                        textAlign = textAlign,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f, fill = false),
+                        horizontalAlignment = horizontalAlign,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        if (mediaState.artist.isNotBlank()) {
+                            Text(
+                                text = mediaState.artist,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    shadow = textShadow
+                                ),
+                                color = ink.secondary,
+                                textAlign = textAlign,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = mediaState.title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                shadow = textShadow
+                            ),
+                            color = ink.primary,
+                            textAlign = textAlign,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    // 3-vertical-lines equalizer with breathing animation
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.height(18.dp)
+                    ) {
+                        val b1 = if (mediaState.isPlaying) breath1 else 0.35f
+                        val b2 = if (mediaState.isPlaying) breath2 else 0.55f
+                        val b3 = if (mediaState.isPlaying) breath3 else 0.35f
+                        listOf(b1, b2, b3).forEach { frac ->
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height((16.dp * frac).coerceAtLeast(4.dp))
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(ink.primary.copy(alpha = if (mediaState.isPlaying) 0.92f else 0.45f))
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

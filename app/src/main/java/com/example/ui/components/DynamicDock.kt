@@ -661,7 +661,8 @@ fun DynamicDock(
                                         if (app != null) {
                                             var iconBounds by remember(item.id) { mutableStateOf(Rect.Zero) }
                                             Box(
-                                                modifier = itemDragVisualModifier
+                                                modifier = Modifier
+                                                    .zIndex(if (isBeingDragged) 10f else 0f)
                                                     .widthIn(max = itemIconSize + slotExtraW)
                                                     .onGloballyPositioned { coords ->
                                                         iconBounds = coords.boundsInRoot()
@@ -734,21 +735,23 @@ fun DynamicDock(
                                                     .testTag("dock_app_${app.packageName}"),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                AppIconTile(
-                                                    app = app,
-                                                    shapeType = effectiveShape(app.packageName),
-                                                    iconPackKey = settings.iconPackPackage,
-                                                    iconSize = itemIconSize,
-                                                    showLabel = settings.showLabelsDock,
-                                                    loadIcon = loadIcon,
-                                                    textColor = dockInk.primary,
-                                                    labelShadow = dockInk.textShadow,
-                                                    getCachedIcon = getCachedIcon,
-                                                    maxLabelWidth = itemIconSize + slotExtraW - 4.dp,
-                                                    labelSpacerHeight = 3.dp,
-                                                    labelMaxLines = if (settings.doubleLineLabels) 2 else 1,
-                                                    badgeCount = if (settings.showNotificationBadges) (notificationCounts[app.packageName] ?: 0) else 0
-                                                )
+                                                Box(modifier = itemDragVisualModifier) {
+                                                    AppIconTile(
+                                                        app = app,
+                                                        shapeType = effectiveShape(app.packageName),
+                                                        iconPackKey = settings.iconPackPackage,
+                                                        iconSize = itemIconSize,
+                                                        showLabel = settings.showLabelsDock,
+                                                        loadIcon = loadIcon,
+                                                        textColor = dockInk.primary,
+                                                        labelShadow = dockInk.textShadow,
+                                                        getCachedIcon = getCachedIcon,
+                                                        maxLabelWidth = itemIconSize + slotExtraW - 4.dp,
+                                                        labelSpacerHeight = 3.dp,
+                                                        labelMaxLines = if (settings.doubleLineLabels) 2 else 1,
+                                                        badgeCount = if (settings.showNotificationBadges) (notificationCounts[app.packageName] ?: 0) else 0
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -757,7 +760,8 @@ fun DynamicDock(
                                         val folder = folders.firstOrNull { it.id == item.folderId }
                                         if (folder != null) {
                                             Box(
-                                                modifier = itemDragVisualModifier
+                                                modifier = Modifier
+                                                    .zIndex(if (isBeingDragged) 10f else 0f)
                                                     .widthIn(max = itemIconSize + slotExtraW)
                                                     .onGloballyPositioned { coords ->
                                                         itemParentRects[item.id] = coords.boundsInParent()
@@ -829,24 +833,26 @@ fun DynamicDock(
                                                     .testTag("dock_folder_${folder.id}"),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                FolderIconTile(
-                                                    folder = folder,
-                                                    apps = appsInFolder(folder.id),
-                                                    iconShape = settings.effectiveShapeDock(),
-                                                    iconPackKey = settings.iconPackPackage,
-                                                    iconSize = itemIconSize,
-                                                    showLabel = settings.showLabelsDock,
-                                                    loadIcon = loadIcon,
-                                                    textColor = dockInk.primary,
-                                                    labelShadow = dockInk.textShadow,
-                                                    getCachedIcon = getCachedIcon,
-                                                    maxLabelWidth = itemIconSize + slotExtraW - 4.dp,
-                                                    labelSpacerHeight = 3.dp,
-                                                    labelMaxLines = if (settings.doubleLineLabels) 2 else 1,
-                                                    badgeCount = if (settings.showNotificationBadges) {
-                                                        appsInFolder(folder.id).sumOf { notificationCounts[it.packageName] ?: 0 }
-                                                    } else 0
-                                                )
+                                                Box(modifier = itemDragVisualModifier) {
+                                                    FolderIconTile(
+                                                        folder = folder,
+                                                        apps = appsInFolder(folder.id),
+                                                        iconShape = settings.effectiveShapeDock(),
+                                                        iconPackKey = settings.iconPackPackage,
+                                                        iconSize = itemIconSize,
+                                                        showLabel = settings.showLabelsDock,
+                                                        loadIcon = loadIcon,
+                                                        textColor = dockInk.primary,
+                                                        labelShadow = dockInk.textShadow,
+                                                        getCachedIcon = getCachedIcon,
+                                                        maxLabelWidth = itemIconSize + slotExtraW - 4.dp,
+                                                        labelSpacerHeight = 3.dp,
+                                                        labelMaxLines = if (settings.doubleLineLabels) 2 else 1,
+                                                        badgeCount = if (settings.showNotificationBadges) {
+                                                            appsInFolder(folder.id).sumOf { notificationCounts[it.packageName] ?: 0 }
+                                                        } else 0
+                                                    )
+                                                }
                                             }
                                         }
                                     }

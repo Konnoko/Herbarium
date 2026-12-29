@@ -78,6 +78,9 @@ data class SeedbedSettings(
     val showLabelsDock: Boolean = false,
     val doubleLineLabels: Boolean = false,
     val showNotificationBadges: Boolean = false,
+    val hideStatusBar: Boolean = false,
+    val transparentMusicAlign: String = "LEFT",
+    val transparentMusicShowNowPlaying: Boolean = true,
     val iconSizeDp: Float = 54f,
     // Synced vs independent icon size & shape across Home / Dock / Drawer
     val syncIconAppearance: Boolean = true,
@@ -319,6 +322,9 @@ class SeedbedPreferences(private val context: Context) {
         val DRAWER_SORT_AZ = booleanPreferencesKey("drawer_sort_az")
         val DRAWER_CUSTOM_ORDER = stringPreferencesKey("drawer_custom_order")
         val HIDE_PAGE_INDICATOR = booleanPreferencesKey("hide_page_indicator")
+        val HIDE_STATUS_BAR = booleanPreferencesKey("hide_status_bar")
+        val TRANSPARENT_MUSIC_ALIGN = stringPreferencesKey("transparent_music_align")
+        val TRANSPARENT_MUSIC_SHOW_NOW_PLAYING = booleanPreferencesKey("transparent_music_show_now_playing")
         val DOUBLE_TAP_LOCK = booleanPreferencesKey("double_tap_lock")
         val DOCK_DOUBLE_TAP_HIDE_DESKTOP = booleanPreferencesKey("dock_double_tap_hide_desktop")
         val DOCK_DOUBLE_TAP_HIDE_DESKTOP_LANDSCAPE = booleanPreferencesKey("dock_double_tap_hide_desktop_landscape")
@@ -405,6 +411,9 @@ class SeedbedPreferences(private val context: Context) {
             iconPackPackage = p[Keys.ICON_PACK]?.takeIf { it.isNotBlank() },
             showLabelsHome = p[Keys.SHOW_LABELS_HOME] ?: true,
             showLabelsDock = p[Keys.SHOW_LABELS_DOCK] ?: false,
+            hideStatusBar = p[Keys.HIDE_STATUS_BAR] ?: false,
+            transparentMusicAlign = p[Keys.TRANSPARENT_MUSIC_ALIGN] ?: "LEFT",
+            transparentMusicShowNowPlaying = p[Keys.TRANSPARENT_MUSIC_SHOW_NOW_PLAYING] ?: true,
             doubleLineLabels = p[Keys.DOUBLE_LINE_LABELS] ?: false,
             showNotificationBadges = p[Keys.SHOW_NOTIFICATION_BADGES] ?: false,
             iconSizeDp = globalSize,
@@ -521,6 +530,9 @@ class SeedbedPreferences(private val context: Context) {
             p[Keys.ICON_PACK] = next.iconPackPackage ?: ""
             p[Keys.SHOW_LABELS_HOME] = next.showLabelsHome
             p[Keys.SHOW_LABELS_DOCK] = next.showLabelsDock
+            p[Keys.HIDE_STATUS_BAR] = next.hideStatusBar
+            p[Keys.TRANSPARENT_MUSIC_ALIGN] = next.transparentMusicAlign
+            p[Keys.TRANSPARENT_MUSIC_SHOW_NOW_PLAYING] = next.transparentMusicShowNowPlaying
             p[Keys.DOUBLE_LINE_LABELS] = next.doubleLineLabels
             p[Keys.SHOW_NOTIFICATION_BADGES] = next.showNotificationBadges
             p[Keys.ICON_SIZE_DP] = next.iconSizeDp.coerceIn(36f, 72f)

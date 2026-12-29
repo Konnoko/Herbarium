@@ -123,10 +123,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             SeedbedLauncherRoot(
                 viewModel = viewModel,
-                activity = this
+                activity = this,
+                homeButtonResumeTrigger = homeButtonResumeTrigger.intValue
             )
         }
     }
+
+    private val homeButtonResumeTrigger = androidx.compose.runtime.mutableIntStateOf(0)
 
     override fun onStart() {
         super.onStart()
@@ -165,6 +168,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         // Standard launcher behavior when Home button is pressed: return to user's default Home Screen
         if (intent.hasCategory(Intent.CATEGORY_HOME) || intent.action == Intent.ACTION_MAIN) {
+            homeButtonResumeTrigger.intValue += 1
             viewModel.triggerReturnToDefaultHome()
         }
     }
@@ -182,7 +186,8 @@ private data class PendingSystemWidget(
 @Composable
 private fun SeedbedLauncherRoot(
     viewModel: SeedbedViewModel,
-    activity: Activity
+    activity: Activity,
+    homeButtonResumeTrigger: Int = 0
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -235,20 +240,63 @@ private fun SeedbedLauncherRoot(
             accentOverride = accentPalette,
             language = uiState.settings.appLanguage
         ) {
+            LaunchedEffect(uiState.settings.hideStatusBar) {
+                val controller = androidx.core.view.WindowCompat.getInsetsController(
+                    activity.window,
+                    activity.window.decorView
+                )
+                controller.systemBarsBehavior =
+                    androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (uiState.settings.hideStatusBar) {
+                    controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                } else {
+                    controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                }
+            }
+
             var showLaunchOverlay by remember { mutableStateOf(false) }
             var revealBlurTarget by remember { mutableStateOf(false) }
             var wasOnboardingActive by remember { mutableStateOf(false) }
             var checkedFirstLaunchOverlay by remember { mutableStateOf(false) }
 
+            var wasStopped by remember { mutableStateOf(false) }
+            var resumeBlurTrigger by remember { mutableStateOf(0) }
+            var lastBlurTimeMs by remember { mutableStateOf(0L) }
+            val latestWallpaperMode by androidx.compose.runtime.rememberUpdatedState(
+                uiState.settings.effectiveWallpaperMode(isLandscape)
+            )
+            val fireResumeBlur: () -> Unit = {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - lastBlurTimeMs > 250L &&
+                    latestWallpaperMode == com.example.data.preferences.WallpaperMode.CUSTOM_PHOTO
+                ) {
+                    lastBlurTimeMs = now
+                    resumeBlurTrigger += 1
+                }
+            }
+
+            LaunchedEffect(homeButtonResumeTrigger) {
+                if (homeButtonResumeTrigger > 0) {
+                    fireResumeBlur()
+                }
+            }
+
             val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
             androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
                 val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                    if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE ||
+                        event == androidx.lifecycle.Lifecycle.Event.ON_STOP
+                    ) {
                         revealBlurTarget = false
+                        wasStopped = true
                     } else if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                         revealBlurTarget = false
                         if (uiState.settings.onboardingCompleted) {
                             showLaunchOverlay = false
+                        }
+                        if (wasStopped) {
+                            wasStopped = false
+                            fireResumeBlur()
                         }
                     }
                 }
@@ -320,6 +368,7 @@ private fun SeedbedLauncherRoot(
             var showSettings by remember { mutableStateOf(false) }
             var showClockConfig by remember { mutableStateOf(false) }
             var showClockMaskEditor by remember { mutableStateOf(false) }
+            var showClockAutoPreview by remember { mutableStateOf(false) }
             var clockMaskBounds by remember { mutableStateOf(Rect.Zero) }
             var clockMaskRootSize by remember { mutableStateOf(IntSize.Zero) }
             var clockEditorZoom by remember { mutableFloatStateOf(1f) }
@@ -360,6 +409,7 @@ private fun SeedbedLauncherRoot(
                     showSettings = false
                     showClockConfig = false
                     showClockMaskEditor = false
+                    showClockAutoPreview = false
                     showBluetoothConfig = false
                     floatingIconMenu = null
                     floatingWidgetMenu = null
@@ -551,7 +601,8 @@ private fun SeedbedLauncherRoot(
                     } else null,
                     preloadOtherVersion = if (uiState.settings.separateLandscapeWallpaper) {
                         uiState.settings.effectiveCustomWallpaperVersion(!isLandscape)
-                    } else 0L
+                    } else 0L,
+                    resumeBlurTrigger = resumeBlurTrigger
                 )
 
                 // 2. Advanced Home Screen + Dynamic Dock
@@ -906,6 +957,23 @@ private fun SeedbedLauncherRoot(
                         }
                     )
                 }
+
+                // 8b. Dedicated Desktop Wallpaper Depth Auto-Preview window
+                if (showClockAutoPreview) {
+                    com.example.ui.screens.DepthClockAutoPreviewDialog(
+                        settings = uiState.settings,
+                        isLandscape = isLandscape,
+                        widgetBoundsInRoot = clockMaskBounds,
+                        rootSizePx = clockMaskRootSize,
+                        onUpdateSettings = viewModel::updateSettings,
+                        onOpenManualEditor = {
+                            clockEditorZoom = 1f
+                            clockEditorPan = Offset.Zero
+                            showClockMaskEditor = true
+                        },
+                        onDismiss = { showClockAutoPreview = false }
+                    )
+                }
             }
 
             // ---- Bottom Sheets & Editors ----
@@ -1076,6 +1144,7 @@ private fun SeedbedLauncherRoot(
                     installedApps = uiState.resolvedApps,
                     onUpdateSettings = viewModel::updateSettings,
                     onOpenMaskEditor = { showClockMaskEditor = true },
+                    onOpenAutoPreview = { showClockAutoPreview = true },
                     onDismiss = { showClockConfig = false }
                 )
             }

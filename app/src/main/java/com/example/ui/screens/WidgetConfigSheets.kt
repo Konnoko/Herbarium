@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.AutoFixOff
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.BluetoothConnected
@@ -123,6 +124,7 @@ fun DepthClockConfigSheet(
     installedApps: List<ResolvedApp> = emptyList(),
     onUpdateSettings: ((SeedbedSettings) -> SeedbedSettings) -> Unit,
     onOpenMaskEditor: (() -> Unit)? = null,
+    onOpenAutoPreview: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -352,8 +354,29 @@ fun DepthClockConfigSheet(
 
                             AnimatedVisibility(visible = clockCfg.depthEnabled) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    if (onOpenMaskEditor != null) {
+                                    if (onOpenAutoPreview != null) {
                                         Button(
+                                            onClick = {
+                                                onDismiss()
+                                                onOpenAutoPreview()
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("clock_auto_depth_preview_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.AutoFixHigh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(tr("Vista previa con escritorio · Aplicar automático", "Desktop preview · Auto-apply"))
+                                        }
+                                    }
+
+                                    if (onOpenMaskEditor != null) {
+                                        OutlinedButton(
                                             onClick = {
                                                 onDismiss()
                                                 onOpenMaskEditor()
@@ -375,8 +398,8 @@ fun DepthClockConfigSheet(
 
                                     Text(
                                         text = tr(
-                                            "Usa la goma manual para borrar las partes del reloj que quieras esconder detrás del fondo.",
-                                            "Use the manual eraser to paint over the clock parts you want hidden behind your background."
+                                            "Usa la vista previa para aplicar el recorte automáticamente sobre tu fondo de escritorio, o ajústalo manualmente con la goma.",
+                                            "Use the preview window to automatically apply depth over your desktop wallpaper, or refine manually with the eraser."
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.mutedText
