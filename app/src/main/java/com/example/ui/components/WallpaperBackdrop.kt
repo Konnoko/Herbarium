@@ -55,7 +55,8 @@ fun WallpaperBackdrop(
     modifier: Modifier = Modifier,
     enableBlurTransition: Boolean = true,
     preloadOtherPath: String? = null,
-    preloadOtherVersion: Long = 0L
+    preloadOtherVersion: Long = 0L,
+    resumeBlurTrigger: Int = 0
 ) {
     val ext = SeedbedThemeDefaults.colors
     val context = LocalContext.current
@@ -121,8 +122,25 @@ fun WallpaperBackdrop(
         }
     }
 
+    val resumeBlurProgress = remember { Animatable(1f) }
+    LaunchedEffect(resumeBlurTrigger) {
+        if (resumeBlurTrigger <= 0) return@LaunchedEffect
+        if (activeSpec.mode != WallpaperMode.CUSTOM_PHOTO) return@LaunchedEffect
+        resumeBlurProgress.snapTo(0f)
+        kotlinx.coroutines.delay(110L)
+        resumeBlurProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = 650,
+                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+            )
+        )
+    }
+
     val progress = transitionProgress.value.coerceIn(0f, 1f)
     val isTransitioning = outgoingSpec != null && progress < 0.999f
+    val resumeProgress = resumeBlurProgress.value.coerceIn(0f, 1f)
+    val isResumeBlurring = resumeProgress < 0.999f
 
     Box(
         modifier = modifier
@@ -146,11 +164,17 @@ fun WallpaperBackdrop(
             )
         }
 
-        val inBlurDp = if (isTransitioning) {
+        val transitionInBlurDp = if (isTransitioning) {
             (((1f - progress) * 1.25f).coerceIn(0f, 1f) * 28f).dp
         } else {
             0.dp
         }
+        val resumeBlurDp = if (isResumeBlurring) {
+            ((1f - resumeProgress) * 28f).dp
+        } else {
+            0.dp
+        }
+        val inBlurDp = maxOf(transitionInBlurDp, resumeBlurDp)
         val inScale = if (isTransitioning) 1.04f - 0.04f * progress else 1f
         val inAlpha = if (isTransitioning) progress else 1f
 
@@ -162,7 +186,7 @@ fun WallpaperBackdrop(
         )
 
         // Subtle frosted veil during transition (keeps SYSTEM_WALLPAPER & API < 31 transitions optical and smooth)
-        if (isTransitioning) {
+        if (isTransitioning || isResumeBlurring) {
             val veilPeak = if (
                 Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
                 activeSpec.mode == WallpaperMode.SYSTEM_WALLPAPER ||
@@ -172,7 +196,9 @@ fun WallpaperBackdrop(
             } else {
                 0.08f
             }
-            val mistAlpha = (sin(progress * PI).toFloat() * veilPeak).coerceIn(0f, 0.35f)
+            val transitionMist = if (isTransitioning) (sin(progress * PI).toFloat() * veilPeak) else 0f
+            val resumeMist = if (isResumeBlurring) ((1f - resumeProgress) * (if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) 0.28f else 0.14f)) else 0f
+            val mistAlpha = maxOf(transitionMist, resumeMist).coerceIn(0f, 0.35f)
             if (mistAlpha > 0.005f) {
                 val mistColor = if (activeSpec.isDark) Color(0xFF141618) else Color(0xFFF3F2EE)
                 Box(

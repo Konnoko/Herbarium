@@ -601,6 +601,8 @@ fun SettingsSheet(
                                 val editedCustomPath = activeSettings.effectiveCustomWallpaperPath(editingLandscape)
                                 val editedCustomVersion = activeSettings.effectiveCustomWallpaperVersion(editingLandscape)
 
+                                var showWallpaperCropDialog by remember { mutableStateOf(false) }
+
                                 // Compact live preview showing the orientation wallpaper and blur transition when switching tabs
                                 val thumbShape = RoundedCornerShape(14.dp)
                                 Box(
@@ -609,6 +611,13 @@ fun SettingsSheet(
                                         .height(104.dp)
                                         .clip(thumbShape)
                                         .border(0.75.dp, ext.border, thumbShape)
+                                        .then(
+                                            if (editedMode == WallpaperMode.CUSTOM_PHOTO && editedCustomPath != null) {
+                                                Modifier.clickable { showWallpaperCropDialog = true }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                         .testTag("wallpaper_orientation_preview")
                                 ) {
                                     if (editedMode == WallpaperMode.SYSTEM_WALLPAPER) {
@@ -662,6 +671,42 @@ fun SettingsSheet(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                         )
                                     }
+                                    if (editedMode == WallpaperMode.CUSTOM_PHOTO && editedCustomPath != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color.Black.copy(alpha = 0.58f),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(8.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .clickable { showWallpaperCropDialog = true }
+                                        ) {
+                                            Text(
+                                                text = lang.tr("Encuadrar / Zoom", "Crop / Zoom"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (showWallpaperCropDialog && editedCustomPath != null) {
+                                    WallpaperCropDialog(
+                                        wallpaperPath = editedCustomPath,
+                                        isLandscapeTarget = editingLandscape,
+                                        onSaved = { newVersion ->
+                                            showWallpaperCropDialog = false
+                                            commitSettings { s ->
+                                                if (editingLandscape) {
+                                                    s.copy(landscapeCustomWallpaperVersion = newVersion)
+                                                } else {
+                                                    s.copy(customWallpaperVersion = newVersion)
+                                                }
+                                            }
+                                        },
+                                        onDismiss = { showWallpaperCropDialog = false }
+                                    )
                                 }
 
                                 val availableModes = if (editedCustomPath != null || editedMode == WallpaperMode.CUSTOM_PHOTO) {
@@ -1091,6 +1136,40 @@ fun SettingsSheet(
                                 HorizontalDivider(color = ext.border.copy(alpha = 0.6f))
                                 ToggleRow(tr("Ocultar indicador de página", "Hide page indicator"), settings.hidePageIndicator) { v ->
                                     onUpdateSettings { it.copy(hidePageIndicator = v) }
+                                }
+                                ToggleRow(tr("Ocultar barra de estado", "Hide status bar"), settings.hideStatusBar) { v ->
+                                    onUpdateSettings { it.copy(hideStatusBar = v) }
+                                }
+                                ToggleRow(
+                                    tr("Mostrar \"Now playing...\" en widget de música", "Show \"Now playing...\" on music widget"),
+                                    settings.transparentMusicShowNowPlaying
+                                ) { v ->
+                                    onUpdateSettings { it.copy(transparentMusicShowNowPlaying = v) }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = tr("Alineación música", "Music align"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ext.mutedText,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    listOf(
+                                        "LEFT" to tr("Izq", "Left"),
+                                        "CENTER" to tr("Centro", "Center"),
+                                        "RIGHT" to tr("Der", "Right")
+                                    ).forEach { (key, label) ->
+                                        FilterChip(
+                                            selected = settings.transparentMusicAlign == key,
+                                            onClick = { onUpdateSettings { it.copy(transparentMusicAlign = key) } },
+                                            label = { Text(label) }
+                                        )
+                                    }
                                 }
                                 Text(tr("Orientación de pantalla", "Screen orientation"), style = MaterialTheme.typography.labelLarge, color = ext.mutedText)
                                 Row(

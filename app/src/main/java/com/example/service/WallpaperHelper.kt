@@ -208,21 +208,31 @@ object WallpaperHelper {
             val px = IntArray(n)
             cropGrid.getPixels(px, 0, gridW, 0, 0, gridW, gridH)
 
-            // 1. Estimate upper-edge sky/background palette from top 20% rows
+            // 1. Estimate upper-edge sky/background palette (global + per-column baseline to handle sky gradients)
             var bgR = 0.0
             var bgG = 0.0
             var bgB = 0.0
             var bgCount = 0
+            val colR = FloatArray(gridW)
+            val colG = FloatArray(gridW)
+            val colB = FloatArray(gridW)
             val topBandRows = (gridH * 0.22f).roundToInt().coerceAtLeast(4)
-            for (y in 0 until topBandRows) {
-                val rowOff = y * gridW
-                for (x in 0 until gridW) {
-                    val c = px[rowOff + x]
-                    bgR += android.graphics.Color.red(c)
-                    bgG += android.graphics.Color.green(c)
-                    bgB += android.graphics.Color.blue(c)
+            for (x in 0 until gridW) {
+                var cr = 0.0
+                var cg = 0.0
+                var cb = 0.0
+                for (y in 0 until topBandRows) {
+                    val c = px[y * gridW + x]
+                    val r = android.graphics.Color.red(c)
+                    val g = android.graphics.Color.green(c)
+                    val b = android.graphics.Color.blue(c)
+                    cr += r; cg += g; cb += b
+                    bgR += r; bgG += g; bgB += b
                     bgCount++
                 }
+                colR[x] = (cr / topBandRows).toFloat()
+                colG[x] = (cg / topBandRows).toFloat()
+                colB[x] = (cb / topBandRows).toFloat()
             }
             if (bgCount == 0) return@withContext null
             val meanR = (bgR / bgCount).toFloat()
@@ -242,29 +252,53 @@ object WallpaperHelper {
             }
             val bgSpread = (varSum / bgCount).toFloat().coerceIn(8f, 65f)
             // Higher sensitivity lowers the contrast threshold to include softer subject edges
-            val sensFactor = (1.35f - sensitivity.coerceIn(0f, 1f) * 0.72f)
-            val diffThreshold = (bgSpread * 1.95f * sensFactor).coerceIn(18f, 105f)
+            val sensFactor = (1.32f - sensitivity.coerceIn(0f, 1f) * 0.72f)
+            val diffThreshold = (bgSpread * 1.90f * sensFactor).coerceIn(16f, 100f)
 
-            // 2. Score foreground candidacy primarily in lower-to-mid rows (subjects rising from below)
+            // 2. Score foreground candidacy using perceptual redmean color distance + local edge energy
             val isFg = BooleanArray(n)
             var fgCount = 0
             var strongContrastSum = 0f
             for (y in 0 until gridH) {
                 val yNorm = y.toFloat() / (gridH - 1).toFloat()
-                // Ignore very top 12% unless strongly distinct, favor lower 68% where subjects overlap clock
-                if (yNorm < 0.12f) continue
-                val rowThreshold = diffThreshold * if (yNorm < 0.42f) 1.24f else 0.92f
+                if (yNorm < 0.10f) continue
+                val rowThreshold = diffThreshold * if (yNorm < 0.40f) 1.22f else 0.90f
                 val rowOff = y * gridW
                 for (x in 0 until gridW) {
                     val c = px[rowOff + x]
-                    val dr = android.graphics.Color.red(c) - meanR
-                    val dg = android.graphics.Color.green(c) - meanG
-                    val db = android.graphics.Color.blue(c) - meanB
-                    val dist = kotlin.math.sqrt(dr * dr + dg * dg + db * db)
-                    if (dist >= rowThreshold) {
+                    val r = android.graphics.Color.red(c).toFloat()
+                    val g = android.graphics.Color.green(c).toFloat()
+                    val b = android.graphics.Color.blue(c).toFloat()
+
+                    // Blend global top-band mean with column baseline to suppress smooth sky gradients
+                    val refR = meanR * 0.65f + colR[x] * 0.35f
+                    val refG = meanG * 0.65f + colG[x] * 0.35f
+                    val refB = meanB * 0.65f + colB[x] * 0.35f
+
+                    val rMean = (r + refR) * 0.5f
+                    val dr = r - refR
+                    val dg = g - refG
+                    val db = b - refB
+                    val perceptualDist = kotlin.math.sqrt(
+                        ((2f + rMean / 256f) * dr * dr + 4f * dg * dg + (2f + (255f - rMean) / 256f) * db * db) / 3f
+                    )
+
+                    // Subtle local gradient boost helps crisp subject silhouettes stand out
+                    val leftC = if (x > 0) px[rowOff + x - 1] else c
+                    val upC = if (y > 0) px[(y - 1) * gridW + x] else c
+                    val gradX = kotlin.math.abs(android.graphics.Color.red(c) - android.graphics.Color.red(leftC)) +
+                        kotlin.math.abs(android.graphics.Color.green(c) - android.graphics.Color.green(leftC)) +
+                        kotlin.math.abs(android.graphics.Color.blue(c) - android.graphics.Color.blue(leftC))
+                    val gradY = kotlin.math.abs(android.graphics.Color.red(c) - android.graphics.Color.red(upC)) +
+                        kotlin.math.abs(android.graphics.Color.green(c) - android.graphics.Color.green(upC)) +
+                        kotlin.math.abs(android.graphics.Color.blue(c) - android.graphics.Color.blue(upC))
+                    val edgeBoost = ((gradX + gradY) * 0.08f).coerceAtMost(14f)
+
+                    val score = perceptualDist + edgeBoost
+                    if (score >= rowThreshold) {
                         isFg[rowOff + x] = true
                         fgCount++
-                        strongContrastSum += dist
+                        strongContrastSum += score
                     }
                 }
             }
@@ -306,14 +340,52 @@ object WallpaperHelper {
             val avgContrast = if (fgCount > 0) strongContrastSum / fgCount else 0f
             val minConnected = if (permissiveForPreview) 0.015f else 0.045f
             val maxConnected = if (permissiveForPreview) 0.85f else 0.68f
-            val minContrastRatio = if (permissiveForPreview) 0.85f else 1.08f
+            val minContrastRatio = if (permissiveForPreview) 0.85f else 1.05f
             // Guard against flat/noisy/gradient wallpapers with no clear overlapping subject
             if (connectedRatio < minConnected || connectedRatio > maxConnected || avgContrast < diffThreshold * minContrastRatio) {
                 return@withContext null
             }
 
-            // 4. Soft 3x3 feather pass into ARGB_8888 mask bitmap
-            val outPixels = IntArray(n)
+            // 3b. Morphological 3x3 close (dilate then erode) to fill small interior holes in subjects
+            val dilated = BooleanArray(n)
+            for (y in 0 until gridH) {
+                for (x in 0 until gridW) {
+                    var any = false
+                    for (dy in -1..1) {
+                        val ny = y + dy
+                        if (ny !in 0 until gridH) continue
+                        val rowOff = ny * gridW
+                        for (dx in -1..1) {
+                            val nx = x + dx
+                            if (nx !in 0 until gridW) continue
+                            if (connectedFg[rowOff + nx]) { any = true; break }
+                        }
+                        if (any) break
+                    }
+                    dilated[y * gridW + x] = any
+                }
+            }
+            val closedFg = BooleanArray(n)
+            for (y in 0 until gridH) {
+                for (x in 0 until gridW) {
+                    var all = true
+                    for (dy in -1..1) {
+                        val ny = y + dy
+                        if (ny !in 0 until gridH) continue
+                        val rowOff = ny * gridW
+                        for (dx in -1..1) {
+                            val nx = x + dx
+                            if (nx !in 0 until gridW) continue
+                            if (!dilated[rowOff + nx]) { all = false; break }
+                        }
+                        if (!all) break
+                    }
+                    closedFg[y * gridW + x] = all
+                }
+            }
+
+            // 4. Two-pass soft 3x3 feather (approximates Gaussian) into ARGB_8888 mask bitmap
+            val pass1 = FloatArray(n)
             for (y in 0 until gridH) {
                 for (x in 0 until gridW) {
                     var hits = 0
@@ -326,13 +398,32 @@ object WallpaperHelper {
                             val nx = x + dx
                             if (nx !in 0 until gridW) continue
                             total++
-                            if (connectedFg[rowOff + nx]) hits++
+                            if (closedFg[rowOff + nx]) hits++
                         }
                     }
-                    val alpha = ((hits.toFloat() / total.coerceAtLeast(1).toFloat()) * 255f)
+                    pass1[y * gridW + x] = hits.toFloat() / total.coerceAtLeast(1).toFloat()
+                }
+            }
+            val outPixels = IntArray(n)
+            for (y in 0 until gridH) {
+                for (x in 0 until gridW) {
+                    var sum = 0f
+                    var total = 0
+                    for (dy in -1..1) {
+                        val ny = y + dy
+                        if (ny !in 0 until gridH) continue
+                        val rowOff = ny * gridW
+                        for (dx in -1..1) {
+                            val nx = x + dx
+                            if (nx !in 0 until gridW) continue
+                            total++
+                            sum += pass1[rowOff + nx]
+                        }
+                    }
+                    val alpha = ((sum / total.coerceAtLeast(1).toFloat()) * 255f)
                         .roundToInt()
                         .coerceIn(0, 255)
-                    outPixels[y * gridW + x] = if (alpha > 12) {
+                    outPixels[y * gridW + x] = if (alpha > 10) {
                         android.graphics.Color.argb(alpha, 255, 255, 255)
                     } else {
                         android.graphics.Color.TRANSPARENT

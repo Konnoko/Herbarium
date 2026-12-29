@@ -425,31 +425,10 @@ fun AppDrawerOverlay(
                     .onGloballyPositioned { drawerBoundsInRoot = it.boundsInRoot() }
                     .graphicsLayer {
                         val pullPx = animatedPullOffsetState.value
-                        val progress = (pullPx / 48f).coerceIn(0f, 1f)
                         translationY = pullPx
-                        val s = 1f - 0.025f * progress
-                        scaleX = s
-                        scaleY = s
                         alpha = drawerAlphaState.value
-                        if (progress > 0.01f) {
-                            shape = pullShape
-                            clip = true
-                        } else {
-                            clip = false
-                        }
                     }
                     .background(ext.canvas.copy(alpha = 0.96f))
-                    .then(
-                        if (isPulling) {
-                            Modifier.border(
-                                width = 0.75.dp,
-                                color = ext.border.copy(alpha = 0.85f),
-                                shape = pullShape
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                     .nestedScroll(dismissNestedScroll)
@@ -496,56 +475,6 @@ fun AppDrawerOverlay(
                                 .background(ext.mutedText.copy(alpha = 0.38f))
                                 .clickable(onClick = onClose)
                         )
-
-                        if (searchQuery.isBlank()) {
-                            val azActive = uiState.settings.drawerSortAZ
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (azActive) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    ext.elevatedSurface
-                                },
-                                contentColor = if (azActive) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .border(
-                                        width = 0.75.dp,
-                                        color = if (azActive) MaterialTheme.colorScheme.primary else ext.border,
-                                        shape = RoundedCornerShape(999.dp)
-                                    )
-                                    .clickable {
-                                        val sortedKeys = ArrayList<String>(drawerFolders.size + visibleUnfolderedApps.size).apply {
-                                            drawerFolders.sortedBy { it.name.lowercase() }.forEach { add("folder:${it.id}") }
-                                            visibleUnfolderedApps.forEach { add("app:${it.packageName}") }
-                                        }
-                                        onSortDrawerAZ(sortedKeys)
-                                    }
-                                    .testTag("drawer_sort_az_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SortByAlpha,
-                                        contentDescription = tr("Ordenar A/Z", "Sort A/Z"),
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = "A/Z",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            }
-                        }
                     }
 
                     // Unified Apps & Folders Grid supporting drag-to-reorder for both!
@@ -899,6 +828,54 @@ fun AppDrawerOverlay(
                                         contentDescription = tr("Limpiar búsqueda", "Clear search"),
                                         modifier = Modifier.size(18.dp)
                                     )
+                                }
+                            } else {
+                                val azActive = uiState.settings.drawerSortAZ
+                                val azShape = RoundedCornerShape(10.dp)
+                                Surface(
+                                    shape = azShape,
+                                    color = if (azActive) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        ext.canvas.copy(alpha = 0.7f)
+                                    },
+                                    contentColor = if (azActive) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier
+                                        .padding(end = 8.dp)
+                                        .clip(azShape)
+                                        .border(
+                                            width = 0.75.dp,
+                                            color = if (azActive) MaterialTheme.colorScheme.primary else ext.border,
+                                            shape = azShape
+                                        )
+                                        .clickable {
+                                            val sortedKeys = ArrayList<String>(drawerFolders.size + visibleUnfolderedApps.size).apply {
+                                                drawerFolders.sortedBy { it.name.lowercase() }.forEach { add("folder:${it.id}") }
+                                                visibleUnfolderedApps.forEach { add("app:${it.packageName}") }
+                                            }
+                                            onSortDrawerAZ(sortedKeys)
+                                        }
+                                        .testTag("drawer_sort_az_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SortByAlpha,
+                                            contentDescription = tr("Ordenar A/Z", "Sort A/Z"),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "A/Z",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
                                 }
                             }
                         },
